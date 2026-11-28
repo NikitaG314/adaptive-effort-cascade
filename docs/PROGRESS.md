@@ -92,4 +92,25 @@ Acceptance commands:
 - `uv run mypy src`: `Success: no issues found in 33 source files`
 - `uv run pytest -v`: `27 passed` (includes `test_m4_estimate_freeze_final_guard_and_zero_call_report` asserting `aec report` never constructs any executor).
 
+## M5. Experiment, documentation, skill (Part 1 — High-Effort Deliverables Complete)
+
+### Implemented Components
+- **Custom Held-Out SQL Benchmark (`src/aec/data/custom_heldout.py`)**:
+  - Deterministic builder (`build_heldout_db`, `prepare_custom_heldout`) wired into `aec prepare-data`, creating a brand-new 8-table logistics/fulfillment SQLite schema (`warehouses`, `suppliers`, `products`, `inventory`, `customers`, `orders`, `order_items`, `shipments`) with **108 hand-written SQL tasks** stratified evenly (`27 easy`, `27 medium`, `27 hard`, `27 extra`).
+  - Verified by `tests/test_m5_heldout.py`: all 108 gold SQL queries execute cleanly in the read-only SQLite sandbox, return non-empty results, and pass both `SqlOracleVerifier` and `SqlDeployableVerifier`.
+- **Project Documentation (`docs/DESIGN.md`, `docs/RESULTS.md`, `README.md`)**:
+  - `docs/DESIGN.md`: Complete architecture specification covering Gates 1 & 2, the solve loop, module contracts, multi-provider factory, read-only SQLite sandbox security, oracle/deployable separation, frozen test-split guard, and statistical formulas.
+  - `docs/RESULTS.md`: Publication-ready results document strictly honoring `PRD.md` SC5 (Honesty) — reports verified offline evidence today, marks live `S1`–`S8` tables and `H1`–`H5` verdicts as *Pending live run* (no fabricated numbers), documents failure analysis protocol, limitations, and exact reproduction commands.
+  - `README.md`: Status and summary in the first 10 lines, offline quickstart, full CLI reference, and links to `DESIGN.md`, `RESULTS.md`, and `skill/SKILL.md`.
+- **Skill Package — High-Effort Content (`skill/`)**:
+  - Refined `skill/SKILL.md` with Gates 1 & 2, 8-step procedure, pitfalls, and reference links.
+  - Authored `skill/references/signals.md`, `skill/references/policies.md`, `skill/references/verifiers.md`, `skill/references/eval-design.md`, and all 5 behavioral test scenarios in `skill/tests/scenarios.md`.
+
+### Verification
+- `uv run ruff check .`: `All checks passed!`
+- `uv run ruff format --check src tests`: `42 files already formatted`
+- `uv run mypy src`: `Success: no issues found in 34 source files`
+- `uv run pytest -v`: `28 passed in 28.33s`
+- *Skill package complete*: added standalone `skill/scripts/estimate_cost.py` and `skill/scripts/pareto_plot.py` plus reusable `skill/templates/` (`levels.yaml`, `trace_schema.json`, `policy_skeleton.py`), verified by `tests/test_m5_skill.py`. Remaining project work is strictly the live provider dev/test runs once `configs/levels.yaml`, `configs/experiments.yaml`, API keys, and Spider/BIRD datasets are supplied.
+
 

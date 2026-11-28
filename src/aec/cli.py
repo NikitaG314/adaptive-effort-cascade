@@ -16,6 +16,7 @@ from aec.config import (
     load_policies_config,
 )
 from aec.cost import compute_cost_usd, ensure_prices_verified
+from aec.data.custom_heldout import prepare_custom_heldout
 from aec.data.loaders import load_tasks_jsonl, prepare_bird, prepare_spider
 from aec.executor.factory import create_executor
 from aec.executor.mock import estimate_planned_call
@@ -418,21 +419,26 @@ def prepare_data(
     out_dir: Annotated[Path, typer.Option("--out-dir", help="Output JSONL dir")] = Path(
         "data/processed"
     ),
+    db_dir: Annotated[Path, typer.Option("--db-dir", help="SQLite databases root")] = Path(
+        "data/raw/spider/database"
+    ),
 ) -> None:
-    """Prepare Spider/BIRD datasets and splits."""
+    """Prepare Spider/BIRD datasets and the custom held-out SQLite benchmark."""
     spider_raw = raw_dir / "spider"
     bird_raw = raw_dir / "bird"
-    ran = False
+    custom_tasks = prepare_custom_heldout(db_dir, out_dir / "custom_heldout.jsonl")
+    typer.echo(f"Prepared {len(custom_tasks)} custom held-out tasks in {out_dir}.")
     if spider_raw.exists():
         tasks = prepare_spider(spider_raw, out_dir / "spider_dev.jsonl")
         typer.echo(f"Prepared {len(tasks)} Spider dev tasks.")
-        ran = True
     if bird_raw.exists():
         tasks = prepare_bird(bird_raw, out_dir / "bird_dev.jsonl")
         typer.echo(f"Prepared {len(tasks)} BIRD dev tasks.")
-        ran = True
-    if not ran:
-        typer.echo("No raw datasets found. See src/aec/data/README.md for download instructions.")
+    if not spider_raw.exists() and not bird_raw.exists():
+        typer.echo(
+            "Spider/BIRD raw dirs not found (only custom held-out built). "
+            "See src/aec/data/README.md for download instructions."
+        )
 
 
 if __name__ == "__main__":

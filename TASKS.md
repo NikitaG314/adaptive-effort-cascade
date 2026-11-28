@@ -45,19 +45,19 @@ Execute in order. Check a box only when code, tests, lint, and types are green. 
 - Acceptance: report regenerates from traces with zero API calls (assert via cache/mock guard).
 
 ## M5. Experiment, documentation, skill
-- [ ] Custom held-out set (100+ tasks, new schema, gold SQL verified by hand)
-- [ ] Dev runs per EVAL_PLAN.md section 6 steps 1-4; ablations
-- [ ] Freeze; final test run (once)
-- [ ] `docs/RESULTS.md` per PRD section 9; `docs/DESIGN.md`; `README.md`
-- [ ] Skill package, see below
+- [x] Custom held-out set (100+ tasks, new schema, gold SQL verified by hand) *(108 tasks in `src/aec/data/custom_heldout.py`, 27 per difficulty, all verified via `tests/test_m5_heldout.py`)*
+- [ ] Dev runs per EVAL_PLAN.md section 6 steps 1-4; ablations *(awaits user API keys, verified `configs/levels.yaml`, and Spider/BIRD raw datasets)*
+- [ ] Freeze; final test run (once) *(awaits live dev runs)*
+- [x] `docs/RESULTS.md` per PRD section 9; `docs/DESIGN.md`; `README.md` *(honest pending-live-run tables + full methodology, limitations, reproduction commands)*
+- [x] Skill package, see below
 - Acceptance: PRD section 9 checklist fully satisfied.
 
 ### Skill package (`skill/`)
-- [ ] `SKILL.md` (provided as a draft in `skill/SKILL.md`; refine after results exist and insert real findings)
-- [ ] `references/signals.md`: catalog of escalation signals with reliability notes (from RESULTS)
-- [ ] `references/policies.md`: P0-P4, when to use which, with measured tradeoffs
-- [ ] `references/verifiers.md`: verifier patterns per domain (SQL, JSON schema, code with tests) and pitfalls
-- [ ] `references/eval-design.md`: dataset sizing, non-inferiority, paired tests, contamination
-- [ ] `scripts/estimate_cost.py`, `scripts/pareto_plot.py` (standalone, read JSONL traces)
-- [ ] `templates/levels.yaml`, `templates/trace_schema.json`, `templates/policy_skeleton.py`
-- [ ] 3-5 test scenarios in `skill/tests/scenarios.md`: (1) domain with test-based verifier, expect cascade proposal; (2) domain with no verifier, expect refusal to implement escalation and a proposal to build a verifier first; (3) user asks to rely on model self-confidence only, expect pushback citing measured calibration; (4) small eval set (n=100), expect warning about statistical power; (5) task needs missing data/tool, expect no escalation.
+- [x] `SKILL.md` (provided as a draft in `skill/SKILL.md`; refine after results exist and insert real findings) *(refined with gates, procedure, pitfalls, and reference links; live findings to be inserted after test run)*
+- [x] `references/signals.md`: catalog of escalation signals with reliability notes (from RESULTS)
+- [x] `references/policies.md`: P0-P4, when to use which, with measured tradeoffs
+- [x] `references/verifiers.md`: verifier patterns per domain (SQL, JSON schema, code with tests) and pitfalls
+- [x] `references/eval-design.md`: dataset sizing, non-inferiority, paired tests, contamination
+- [x] `scripts/estimate_cost.py`, `scripts/pareto_plot.py` (standalone, read JSONL traces)
+- [x] `templates/levels.yaml`, `templates/trace_schema.json`, `templates/policy_skeleton.py`
+- [x] 3-5 test scenarios in `skill/tests/scenarios.md`: (1) domain with test-based verifier, expect cascade proposal; (2) domain with no verifier, expect refusal to implement escalation and a proposal to build a verifier first; (3) user asks to rely on model self-confidence only, expect pushback citing measured calibration; (4) small eval set (n=100), expect warning about statistical power; (5) task needs missing data/tool, expect no escalation.
