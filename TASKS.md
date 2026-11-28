@@ -11,14 +11,14 @@ Execute in order. Check a box only when code, tests, lint, and types are green. 
 - Acceptance: `uv run pytest -q` green; `uv run aec --help` lists the five commands.
 
 ## M1. Foundation: execution, verification, cost, trace
-- [ ] `executor/base.py`, `executor/mock.py` (scripted outputs, usage, latency, failures)
-- [ ] `executor/anthropic.py`, `executor/openai.py` (or OpenAI-compatible), and `executor/factory.py` (official SDKs; params from `request_params`; usage parsing with fixtures; retry on 429/5xx; concurrency limit)
-- [ ] `cost.py` with tests for cache read/write and thinking-token handling
-- [ ] `cache.py` deterministic key; test warm-cache re-run makes zero calls
-- [ ] `trace.py` JSONL + SQLite; schema per ARCHITECTURE.md section 8
-- [ ] `verifier/sql_oracle.py` with read-only sandbox, timeout, row cap, single-statement SELECT/WITH check; tests for: DML rejected, multiple statements rejected, timeout, order-insensitive compare
-- [ ] `data/` loaders and `prepare-data` for Spider and BIRD (download instructions, license notes, no data committed)
-- [ ] `budget.py` with tests for each limit
+- [x] `executor/base.py`, `executor/mock.py` (scripted outputs, usage, latency, failures)
+- [x] `executor/anthropic.py`, `executor/openai.py` (or OpenAI-compatible), and `executor/factory.py` (official SDKs; params from `request_params`; usage parsing with fixtures; retry on 429/5xx; concurrency limit)
+- [x] `cost.py` with tests for cache read/write and thinking-token handling
+- [x] `cache.py` deterministic key; test warm-cache re-run makes zero calls
+- [x] `trace.py` JSONL + SQLite; schema per ARCHITECTURE.md section 8
+- [x] `verifier/sql_oracle.py` with read-only sandbox, timeout, row cap, single-statement SELECT/WITH check; tests for: DML rejected, multiple statements rejected, timeout, order-insensitive compare
+- [x] `data/` loaders and `prepare-data` for Spider and BIRD (download instructions, license notes, no data committed)
+- [x] `budget.py` with tests for each limit
 - Acceptance: run S1 and S2 on 20 dev tasks with MockExecutor; traces written; costs match hand-computed fixtures.
 
 ## M2. Cascade

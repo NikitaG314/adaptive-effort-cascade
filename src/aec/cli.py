@@ -1,4 +1,9 @@
+from pathlib import Path
+from typing import Annotated
+
 import typer
+
+from aec.data.loaders import prepare_bird, prepare_spider
 
 app = typer.Typer(
     name="aec",
@@ -43,9 +48,28 @@ def freeze(
 
 
 @app.command(name="prepare-data")
-def prepare_data() -> None:
+def prepare_data(
+    raw_dir: Annotated[
+        Path, typer.Option("--raw-dir", help="Raw datasets root")
+    ] = Path("data/raw"),
+    out_dir: Annotated[
+        Path, typer.Option("--out-dir", help="Output JSONL dir")
+    ] = Path("data/processed"),
+) -> None:
     """Prepare Spider/BIRD datasets and splits."""
-    raise typer.Exit(code=0)
+    spider_raw = raw_dir / "spider"
+    bird_raw = raw_dir / "bird"
+    ran = False
+    if spider_raw.exists():
+        tasks = prepare_spider(spider_raw, out_dir / "spider_dev.jsonl")
+        typer.echo(f"Prepared {len(tasks)} Spider dev tasks.")
+        ran = True
+    if bird_raw.exists():
+        tasks = prepare_bird(bird_raw, out_dir / "bird_dev.jsonl")
+        typer.echo(f"Prepared {len(tasks)} BIRD dev tasks.")
+        ran = True
+    if not ran:
+        typer.echo("No raw datasets found. See src/aec/data/README.md for download instructions.")
 
 
 if __name__ == "__main__":
