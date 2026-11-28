@@ -144,79 +144,6 @@ async def solve_task(
             task_prompt=build_task_prompt(task),
             feedback_block=feedback,
         )
-        elapsed_s = time.monotonic() - t_start
-        state = State(
-            task=task,
-            level_id=level_id,
-            attempts=list(attempts),
-            verifier_results=list(verifier_results),
-            spent_usd=spent_usd,
-            elapsed_s=elapsed_s,
-            escalations=escalations,
-        )
-        planned = executor.estimate(task, level, context)
-        if not budget.authorize(state, planned):
-            last_out = attempts[-1].output if attempts else None
-            oracle_ok = (
-                oracle_verifier.check(task, last_out).passed
-                if (oracle_verifier is not None and last_out is not None)
-                else False
-                if oracle_verifier is not None
-                else None
-            )
-            if attempts:
-                logger.mark_task_final(
-                    run_id=run_id,
-                    task_id=task.id,
-                    strategy=strategy_name,
-                    step=attempts[-1].step,
-                    final_status="budget_exceeded",
-                    oracle_correct=oracle_ok,
-                )
-            else:
-                logger.log(
-                    TraceRecord(
-                        run_id=run_id,
-                        task_id=task.id,
-                        strategy=strategy_name,
-                        seed=seed,
-                        step=0,
-                        level_id=level.id,
-                        model=level.model,
-                        request_params_hash=hash_json(level.request_params),
-                        tokens_in=0,
-                        tokens_out=0,
-                        tokens_thinking=0,
-                        cache_read=0,
-                        cache_write=0,
-                        cost_usd=0.0,
-                        latency_ms=0,
-                        verifier_passed=False,
-                        verifier_signal="exec_error",
-                        verifier_detail="budget_exceeded_before_first_attempt",
-                        action="stop",
-                        escalation_reason="budget_exceeded",
-                        final_status="budget_exceeded",
-                        oracle_correct=oracle_ok,
-                        cache_hit=False,
-                        config_hash=config_hash,
-                        git_commit=git_commit,
-                        price_as_of=str(level.price_as_of),
-                    )
-                )
-            return TaskResult(
-                task_id=task.id,
-                strategy=strategy_name,
-                final_status="budget_exceeded",
-                final_output=last_out,
-                oracle_correct=oracle_ok,
-                total_cost_usd=spent_usd,
-                total_latency_ms=total_latency_ms,
-                n_attempts=len(attempts),
-                escalations=escalations,
-                final_level_id=attempts[-1].level_id if attempts else level_id,
-            )
-
         prompt_hash = hash_json(
             {
                 "sys": context.system_prompt,
@@ -239,6 +166,79 @@ async def solve_task(
             attempt = cached.model_copy(update={"step": step})
             cache_hit = True
         else:
+            elapsed_s = time.monotonic() - t_start
+            state = State(
+                task=task,
+                level_id=level_id,
+                attempts=list(attempts),
+                verifier_results=list(verifier_results),
+                spent_usd=spent_usd,
+                elapsed_s=elapsed_s,
+                escalations=escalations,
+            )
+            planned = executor.estimate(task, level, context)
+            if not budget.authorize(state, planned):
+                last_out = attempts[-1].output if attempts else None
+                oracle_ok = (
+                    oracle_verifier.check(task, last_out).passed
+                    if (oracle_verifier is not None and last_out is not None)
+                    else False
+                    if oracle_verifier is not None
+                    else None
+                )
+                if attempts:
+                    logger.mark_task_final(
+                        run_id=run_id,
+                        task_id=task.id,
+                        strategy=strategy_name,
+                        step=attempts[-1].step,
+                        final_status="budget_exceeded",
+                        oracle_correct=oracle_ok,
+                    )
+                else:
+                    logger.log(
+                        TraceRecord(
+                            run_id=run_id,
+                            task_id=task.id,
+                            strategy=strategy_name,
+                            seed=seed,
+                            step=0,
+                            level_id=level.id,
+                            model=level.model,
+                            request_params_hash=hash_json(level.request_params),
+                            tokens_in=0,
+                            tokens_out=0,
+                            tokens_thinking=0,
+                            cache_read=0,
+                            cache_write=0,
+                            cost_usd=0.0,
+                            latency_ms=0,
+                            verifier_passed=False,
+                            verifier_signal="exec_error",
+                            verifier_detail="budget_exceeded_before_first_attempt",
+                            action="stop",
+                            escalation_reason="budget_exceeded",
+                            final_status="budget_exceeded",
+                            oracle_correct=oracle_ok,
+                            cache_hit=False,
+                            config_hash=config_hash,
+                            git_commit=git_commit,
+                            price_as_of=str(level.price_as_of),
+                        )
+                    )
+                return TaskResult(
+                    task_id=task.id,
+                    strategy=strategy_name,
+                    final_status="budget_exceeded",
+                    final_output=last_out,
+                    oracle_correct=oracle_ok,
+                    total_cost_usd=spent_usd,
+                    total_latency_ms=total_latency_ms,
+                    n_attempts=len(attempts),
+                    escalations=escalations,
+                    final_level_id=attempts[-1].level_id if attempts else level_id,
+                )
+
             attempt = await executor.run(task, level, context, step=step)
             cache_hit = False
             budget.record(attempt.cost_usd)
@@ -305,7 +305,8 @@ async def solve_task(
             sc_outputs = [attempt.output]
             last_sc_att = attempt
             last_sc_hit = cache_hit
-            for extra_i in range(self_consistency_k - 1):
+            pending_unlogged = False
+            for _ in range(self_consistency_k - 1):
                 sc_state = State(
                     task=task,
                     level_id=level_id,
@@ -317,6 +318,38 @@ async def solve_task(
                 )
                 if not budget.authorize(sc_state, executor.estimate(task, level, context)):
                     break
+                if pending_unlogged:
+                    logger.log(
+                        TraceRecord(
+                            run_id=run_id,
+                            task_id=task.id,
+                            strategy=strategy_name,
+                            seed=seed,
+                            step=last_sc_att.step,
+                            level_id=level.id,
+                            model=level.model,
+                            request_params_hash=hash_json(level.request_params),
+                            tokens_in=last_sc_att.usage.tokens_in,
+                            tokens_out=last_sc_att.usage.tokens_out,
+                            tokens_thinking=last_sc_att.usage.tokens_thinking,
+                            cache_read=last_sc_att.usage.cache_read,
+                            cache_write=last_sc_att.usage.cache_write,
+                            cost_usd=last_sc_att.cost_usd,
+                            latency_ms=last_sc_att.latency_ms,
+                            verifier_passed=True,
+                            verifier_signal="ok",
+                            verifier_detail="self_consistency_sample",
+                            action="best_of_n",
+                            escalation_reason="self_consistency",
+                            verbalized_confidence=last_sc_att.verbalized_confidence,
+                            final_status=None,
+                            oracle_correct=None,
+                            cache_hit=last_sc_hit,
+                            config_hash=config_hash,
+                            git_commit=git_commit,
+                            price_as_of=str(level.price_as_of),
+                        )
+                    )
                 sc_key = make_cache_key(
                     task_id=task.id,
                     level_id=level.id,
@@ -345,38 +378,7 @@ async def solve_task(
                 sc_outputs.append(sc_att.output)
                 last_sc_att = sc_att
                 last_sc_hit = sc_hit
-                if extra_i < self_consistency_k - 2:
-                    logger.log(
-                        TraceRecord(
-                            run_id=run_id,
-                            task_id=task.id,
-                            strategy=strategy_name,
-                            seed=seed,
-                            step=step,
-                            level_id=level.id,
-                            model=level.model,
-                            request_params_hash=hash_json(level.request_params),
-                            tokens_in=sc_att.usage.tokens_in,
-                            tokens_out=sc_att.usage.tokens_out,
-                            tokens_thinking=sc_att.usage.tokens_thinking,
-                            cache_read=sc_att.usage.cache_read,
-                            cache_write=sc_att.usage.cache_write,
-                            cost_usd=sc_att.cost_usd,
-                            latency_ms=sc_att.latency_ms,
-                            verifier_passed=True,
-                            verifier_signal="ok",
-                            verifier_detail="self_consistency_sample",
-                            action="best_of_n",
-                            escalation_reason="self_consistency",
-                            verbalized_confidence=sc_att.verbalized_confidence,
-                            final_status=None,
-                            oracle_correct=None,
-                            cache_hit=sc_hit,
-                            config_hash=config_hash,
-                            git_commit=git_commit,
-                            price_as_of=str(level.price_as_of),
-                        )
-                    )
+                pending_unlogged = True
                 verifier_results.append(v_res)
             v_res, chosen_sql = driving_verifier.check_consistency(task, sc_outputs)
             attempt = last_sc_att.model_copy(update={"output": chosen_sql})
@@ -408,6 +410,7 @@ async def solve_task(
             next_level_id = level_id
             next_feedback = feedback
         elif driving_verifier is None:
+            pending_best_of_n = 0
             act = policy.next(next_state)
             action_kind = act.kind
             action_reason = act.reason
@@ -416,6 +419,7 @@ async def solve_task(
             if act.kind == "stop":
                 final_status = "blocked" if act.reason == "blocked" else "passed"
         else:
+            pending_best_of_n = 0
             act = policy.next(next_state)
             action_kind = act.kind
             action_reason = act.reason

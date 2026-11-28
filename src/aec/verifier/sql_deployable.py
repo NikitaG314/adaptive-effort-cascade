@@ -21,7 +21,7 @@ class SqlDeployableVerifier:
         timeout_s: float = 10.0,
         row_cap: int = 10000,
         require_non_empty: bool = True,
-        agreement_threshold: float = 0.67,
+        agreement_threshold: float = 0.66,
     ) -> None:
         self._db_dir = db_dir
         self._timeout_s = timeout_s

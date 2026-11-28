@@ -113,4 +113,17 @@ Acceptance commands:
 - `uv run pytest -v`: `28 passed in 28.33s`
 - *Skill package complete*: added standalone `skill/scripts/estimate_cost.py` and `skill/scripts/pareto_plot.py` plus reusable `skill/templates/` (`levels.yaml`, `trace_schema.json`, `policy_skeleton.py`), verified by `tests/test_m5_skill.py`. Remaining project work is strictly the live provider dev/test runs once `configs/levels.yaml`, `configs/experiments.yaml`, API keys, and Spider/BIRD datasets are supplied.
 
+## Goldfish Review & Remediation (2026-11-28)
+
+### Reviewed Scope
+1. **Design Doc Review (`docs/DESIGN.md`, uninterrupted Stages 5–9)**:
+   - Updated `docs/DESIGN.md` with strategy/level/hypothesis legend, explicit `Non-Goals`, `Operational Risks & Mitigations`, `Alternatives Considered`, `GeminiExecutor` (`thinking_billed_separately=True`), `cli.py`, `resolve_safe_db_path`, and `conn.set_authorizer`.
+   - Moved `ResponseCache.get` before `BudgetController.authorize` in `src/aec/harness.py` so `$0` warm-cache replays are never blocked by tight budgets (`PRD.md` SC4), and updated `aec report` default `--bootstrap-resamples` to `10000`.
+2. **Full-Project Interactive Review (`ARCHITECTURE.md` + `PRD.md`, `EVAL_PLAN.md`, `docs/RESULTS.md`, `configs/`, `src/aec/`, Stages 5–9)**:
+   - Fixed `pending_best_of_n` reset in `src/aec/harness.py` so `P4`/`S6` `best_of_n` runs all `N` samples on `L1`–`L3` (not just `L0`).
+   - Fixed duplicate trace `step` on mid-self-consistency (`S8`) budget denial in `src/aec/harness.py` via `pending_unlogged` tracking.
+   - Instantiated `StrictBudgetController` per strategy inside `aec run --strategy all` (`src/aec/cli.py`) so earlier strategies cannot exhaust `max_total_usd` for later strategies, and aligned `SqlDeployableVerifier` default `agreement_threshold` to `0.66`.
+   - Synced `docs/RESULTS.md` (`price_as_of: 2026-11-28` in `configs/levels.yaml`, `TODO_SET` in `configs/experiments.yaml`).
+   - **Open items documented for live runs**: multi-dataset `--db-dir` resolution for BIRD (`data/raw/bird/dev_databases`) alongside Spider, wiring `escalate(reason, required_level)` tool schemas + confidence elicitation into live executors for `S5`/`S5b`/`H4`, and wiring `stats.py` `H1`–`H5` verdicts into `aec report`.
+
 

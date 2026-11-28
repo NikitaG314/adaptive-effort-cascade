@@ -167,7 +167,6 @@ def run(
     if not tasks:
         raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
 
-    budget = StrictBudgetController(exp.budget)
     sandbox_cfg = pol_cfg.verifier.get("sandbox", {})
     timeout_s = float(sandbox_cfg.get("timeout_s", 10.0))
     row_cap = int(sandbox_cfg.get("row_cap", 10000))
@@ -182,9 +181,9 @@ def run(
         timeout_s=timeout_s,
         row_cap=row_cap,
         require_non_empty=bool(dep_cfg.get("require_non_empty", True)),
-        agreement_threshold=float(sc_cfg.get("agreement_threshold", 0.67))
+        agreement_threshold=float(sc_cfg.get("agreement_threshold", 0.66))
         if isinstance(sc_cfg, dict)
-        else 0.67,
+        else 0.66,
     )
 
     providers = {lvl.provider for lvl in levels_by_id.values()}
@@ -196,6 +195,7 @@ def run(
     static_cfg = pol_cfg.router.get("static")
     try:
         for strat_id in target_strategies:
+            budget = StrictBudgetController(exp.budget)
             strat_cfg = exp.strategies[strat_id]
             router = _build_router(
                 strat_cfg.router,
@@ -330,7 +330,7 @@ def report(
     data_dir: Annotated[Path, typer.Option("--data-dir", help="Processed JSONL data dir")] = Path(
         "data/processed"
     ),
-    n_resamples: int = typer.Option(1000, "--bootstrap-resamples", help="Bootstrap resamples"),
+    n_resamples: int = typer.Option(10000, "--bootstrap-resamples", help="Bootstrap resamples"),
 ) -> None:
     """Generate metrics tables and Pareto plot from traces (zero API calls)."""
     tasks_by_id: dict[str, Task] = {}

@@ -13,7 +13,7 @@
 | Experiment config | `configs/experiments.yaml` (`sql-cascade-v1`, `seed: 1234`) |
 | Config hash | *Populated automatically in `results/<run_id>/manifest.json` on run* |
 | Git commit | *Populated automatically in `results/<run_id>/manifest.json` on run* |
-| `price_as_of` | `TODO_VERIFY` in `configs/levels.yaml` (real executors refuse to run until filled) |
+| `price_as_of` | `2026-11-28` in `configs/levels.yaml` (`configs/experiments.yaml` budget caps are `TODO_SET`) |
 | Datasets | Spider dev (pending download), BIRD dev (pending download), Custom held-out (`108` tasks built & verified) |
 
 ---
@@ -103,8 +103,7 @@ Once live traces are collected in `results/<run_id>/traces.db`, classify failing
 ## 8. Reproduction Procedure (Live Run)
 
 ```bash
-# 1. Verify prices and provider params in configs/levels.yaml (remove all TODO_VERIFY)
-# 2. Place Spider/BIRD raw files per src/aec/data/README.md and prepare all datasets
+# 1. Verify/adjust configs/levels.yaml if needed and place Spider/BIRD raw files per src/aec/data/README.md
 uv run aec prepare-data
 
 # 3. Project costs without API calls, then set max_total_usd / max_usd_per_task in configs/experiments.yaml
