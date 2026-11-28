@@ -262,14 +262,50 @@ async def solve_task(
         else:
             v_res = VerifierResult(passed=True, signal="ok", detail="no_verifier")
 
-        # Self-consistency: K-1 extra billed/traced samples when deployable check passes.
+        # Self-consistency: log primary sample, then run K-1 extra billed/traced samples.
+        primary_step = step
+        sc_ran = False
         if (
             isinstance(driving_verifier, SqlDeployableVerifier)
             and self_consistency_k > 1
             and v_res.passed
         ):
+            sc_ran = True
+            logger.log(
+                TraceRecord(
+                    run_id=run_id,
+                    task_id=task.id,
+                    strategy=strategy_name,
+                    seed=seed,
+                    step=primary_step,
+                    level_id=level.id,
+                    model=level.model,
+                    request_params_hash=hash_json(level.request_params),
+                    tokens_in=attempt.usage.tokens_in,
+                    tokens_out=attempt.usage.tokens_out,
+                    tokens_thinking=attempt.usage.tokens_thinking,
+                    cache_read=attempt.usage.cache_read,
+                    cache_write=attempt.usage.cache_write,
+                    cost_usd=attempt.cost_usd,
+                    latency_ms=attempt.latency_ms,
+                    verifier_passed=True,
+                    verifier_signal="ok",
+                    verifier_detail="self_consistency_primary",
+                    action="best_of_n",
+                    escalation_reason="self_consistency",
+                    verbalized_confidence=attempt.verbalized_confidence,
+                    final_status=None,
+                    oracle_correct=None,
+                    cache_hit=cache_hit,
+                    config_hash=config_hash,
+                    git_commit=git_commit,
+                    price_as_of=str(level.price_as_of),
+                )
+            )
             sc_outputs = [attempt.output]
-            for _ in range(self_consistency_k - 1):
+            last_sc_att = attempt
+            last_sc_hit = cache_hit
+            for extra_i in range(self_consistency_k - 1):
                 sc_state = State(
                     task=task,
                     level_id=level_id,
@@ -307,40 +343,44 @@ async def solve_task(
                 spent_usd += sc_att.cost_usd
                 total_latency_ms += sc_att.latency_ms
                 sc_outputs.append(sc_att.output)
-                logger.log(
-                    TraceRecord(
-                        run_id=run_id,
-                        task_id=task.id,
-                        strategy=strategy_name,
-                        seed=seed,
-                        step=step,
-                        level_id=level.id,
-                        model=level.model,
-                        request_params_hash=hash_json(level.request_params),
-                        tokens_in=sc_att.usage.tokens_in,
-                        tokens_out=sc_att.usage.tokens_out,
-                        tokens_thinking=sc_att.usage.tokens_thinking,
-                        cache_read=sc_att.usage.cache_read,
-                        cache_write=sc_att.usage.cache_write,
-                        cost_usd=sc_att.cost_usd,
-                        latency_ms=sc_att.latency_ms,
-                        verifier_passed=True,
-                        verifier_signal="ok",
-                        verifier_detail="self_consistency_sample",
-                        action="best_of_n",
-                        escalation_reason="self_consistency",
-                        verbalized_confidence=sc_att.verbalized_confidence,
-                        final_status=None,
-                        oracle_correct=None,
-                        cache_hit=sc_hit,
-                        config_hash=config_hash,
-                        git_commit=git_commit,
-                        price_as_of=str(level.price_as_of),
+                last_sc_att = sc_att
+                last_sc_hit = sc_hit
+                if extra_i < self_consistency_k - 2:
+                    logger.log(
+                        TraceRecord(
+                            run_id=run_id,
+                            task_id=task.id,
+                            strategy=strategy_name,
+                            seed=seed,
+                            step=step,
+                            level_id=level.id,
+                            model=level.model,
+                            request_params_hash=hash_json(level.request_params),
+                            tokens_in=sc_att.usage.tokens_in,
+                            tokens_out=sc_att.usage.tokens_out,
+                            tokens_thinking=sc_att.usage.tokens_thinking,
+                            cache_read=sc_att.usage.cache_read,
+                            cache_write=sc_att.usage.cache_write,
+                            cost_usd=sc_att.cost_usd,
+                            latency_ms=sc_att.latency_ms,
+                            verifier_passed=True,
+                            verifier_signal="ok",
+                            verifier_detail="self_consistency_sample",
+                            action="best_of_n",
+                            escalation_reason="self_consistency",
+                            verbalized_confidence=sc_att.verbalized_confidence,
+                            final_status=None,
+                            oracle_correct=None,
+                            cache_hit=sc_hit,
+                            config_hash=config_hash,
+                            git_commit=git_commit,
+                            price_as_of=str(level.price_as_of),
+                        )
                     )
-                )
                 verifier_results.append(v_res)
             v_res, chosen_sql = driving_verifier.check_consistency(task, sc_outputs)
-            attempt = attempt.model_copy(update={"output": chosen_sql})
+            attempt = last_sc_att.model_copy(update={"output": chosen_sql})
+            cache_hit = last_sc_hit
 
         verifier_results.append(v_res)
 
@@ -397,7 +437,7 @@ async def solve_task(
                 task_id=task.id,
                 strategy=strategy_name,
                 seed=seed,
-                step=attempts[-1].step if self_consistency_k > 1 else step,
+                step=step if not sc_ran else last_sc_att.step,
                 level_id=level.id,
                 model=level.model,
                 request_params_hash=hash_json(level.request_params),

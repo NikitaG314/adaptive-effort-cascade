@@ -4,7 +4,11 @@ from pathlib import Path
 from typing import Any
 
 from aec.models import Task, VerifierResult
-from aec.verifier.sql_oracle import execute_readonly_sqlite, validate_single_select
+from aec.verifier.sql_oracle import (
+    execute_readonly_sqlite,
+    resolve_safe_db_path,
+    validate_single_select,
+)
 
 
 class SqlDeployableVerifier:
@@ -26,7 +30,7 @@ class SqlDeployableVerifier:
         self._agreement_threshold = agreement_threshold
 
     def _db_path(self, db_id: str) -> Path:
-        return self._db_dir / db_id / f"{db_id}.sqlite"
+        return resolve_safe_db_path(self._db_dir, db_id)
 
     def _run_one(self, task: Task, output: str) -> tuple[VerifierResult, tuple[Any, ...] | None]:
         if validate_single_select(output) is None:

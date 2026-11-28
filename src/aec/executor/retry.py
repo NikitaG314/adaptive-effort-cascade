@@ -5,20 +5,28 @@ from typing import Any
 from aec.models import LevelConfig
 
 
+def _contains_todo_verify(val: Any) -> bool:
+    if val == "TODO_VERIFY":
+        return True
+    if isinstance(val, dict):
+        return any(_contains_todo_verify(v) for v in val.values())
+    if isinstance(val, list | tuple):
+        return any(_contains_todo_verify(v) for v in val)
+    return False
+
+
 def ensure_request_params_verified(level: LevelConfig) -> dict[str, Any]:
-    """Ensure no TODO_VERIFY remains in request_params before calling a real provider."""
-    for k, v in level.request_params.items():
-        if v == "TODO_VERIFY":
-            raise ValueError(
-                f"Level {level.id} has unverified request_params[{k!r}]='TODO_VERIFY'."
-            )
+    """Ensure no TODO_VERIFY remains anywhere in request_params before calling a real provider."""
+    if _contains_todo_verify(level.request_params):
+        raise ValueError(f"Level {level.id} has unverified 'TODO_VERIFY' in request_params.")
     return dict(level.request_params)
 
 
 def is_retryable_status(exc: Exception) -> bool:
-    status = getattr(exc, "status_code", None)
-    if isinstance(status, int) and (status == 429 or 500 <= status < 600):
-        return True
+    for attr in ("status_code", "code"):
+        status = getattr(exc, attr, None)
+        if isinstance(status, int) and (status == 429 or 500 <= status < 600):
+            return True
     return exc.__class__.__name__ in {"RateLimitError", "InternalServerError", "APIConnectionError"}
 
 

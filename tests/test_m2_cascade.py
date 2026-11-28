@@ -431,7 +431,26 @@ def test_frozen_test_guard_and_unverified_refusal(tmp_path: Path) -> None:
         split="test", final=True, splits_path=splits, config_hash="abc"
     ) == ["t1"]
 
-    # CLI refuses default configs/levels.yaml because TODO_VERIFY remains
+    # CLI refuses unverified levels.yaml containing TODO_VERIFY
+    unverified_levels = tmp_path / "unverified_levels.yaml"
+    unverified_levels.write_text(
+        """
+ladder: [L0]
+levels:
+  - id: L0
+    provider: anthropic
+    model: claude-haiku-5-5
+    request_params: { output_config: { effort: TODO_VERIFY } }
+    max_output_tokens: 1024
+    temperature: 0.0
+    price_in_per_mtok: TODO_VERIFY
+    price_out_per_mtok: TODO_VERIFY
+    price_cache_read_per_mtok: TODO_VERIFY
+    price_cache_write_per_mtok: TODO_VERIFY
+    price_as_of: TODO_VERIFY
+""",
+        encoding="utf-8",
+    )
     runner = CliRunner()
     root = Path(__file__).resolve().parent.parent
     res = runner.invoke(
@@ -445,7 +464,7 @@ def test_frozen_test_guard_and_unverified_refusal(tmp_path: Path) -> None:
             "--strategy",
             "S1",
             "--levels",
-            str(root / "configs" / "levels.yaml"),
+            str(unverified_levels),
             "--policies",
             str(root / "configs" / "policies.yaml"),
         ],

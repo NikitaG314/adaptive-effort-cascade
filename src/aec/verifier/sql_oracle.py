@@ -4,8 +4,34 @@ import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from aec.models import Task, VerifierResult
+
+_ALLOWED_SQLITE_ACTIONS = {
+    sqlite3.SQLITE_SELECT,
+    sqlite3.SQLITE_READ,
+    sqlite3.SQLITE_FUNCTION,
+    getattr(sqlite3, "SQLITE_RECURSIVE", 33),
+}
+
+
+def resolve_safe_db_path(db_dir: Path, db_id: str) -> Path:
+    """Resolve <db_dir>/<db_id>/<db_id>.sqlite while blocking path traversal."""
+    if not db_id or Path(db_id).name != db_id or db_id in {".", ".."}:
+        raise ValueError(f"Invalid db_id: {db_id!r}")
+    base = db_dir.resolve()
+    candidate = (base / db_id / f"{db_id}.sqlite").resolve()
+    if not candidate.is_relative_to(base):
+        raise ValueError(f"Database path escapes db_dir: {db_id!r}")
+    return candidate
+
+
+def _readonly_authorizer(
+    action: int, _arg1: str | None, _arg2: str | None, _db: str | None, _trigger: str | None
+) -> int:
+    return sqlite3.SQLITE_OK if action in _ALLOWED_SQLITE_ACTIONS else sqlite3.SQLITE_DENY
+
 
 _FORBIDDEN_KEYWORDS = re.compile(
     r"\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|DETACH|PRAGMA|VACUUM|REINDEX)\b",
@@ -70,8 +96,10 @@ def execute_readonly_sqlite(
     if validated is None:
         raise ValueError("Only a single SELECT or WITH statement is allowed.")
 
-    uri = f"file:{db_path.resolve().as_posix()}?mode=ro"
+    encoded_path = quote(db_path.resolve().as_posix(), safe="/:")
+    uri = f"file:{encoded_path}?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
+    conn.set_authorizer(_readonly_authorizer)
     deadline = time.monotonic() + timeout_s
 
     def _progress_handler() -> int:
@@ -103,7 +131,7 @@ class SqlOracleVerifier:
         self._row_cap = row_cap
 
     def _db_path(self, db_id: str) -> Path:
-        return self._db_dir / db_id / f"{db_id}.sqlite"
+        return resolve_safe_db_path(self._db_dir, db_id)
 
     def check(self, task: Task, output: str) -> VerifierResult:
         if not task.gold_sql:

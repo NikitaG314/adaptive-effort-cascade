@@ -14,7 +14,7 @@ router:
 verifier:
   deployable:
     require_non_empty: true
-    self_consistency: { enabled: true, k: 3, agreement_threshold: 0.67 }
+    self_consistency: { enabled: true, k: 3, agreement_threshold: 0.66 }   # 2/3 majority
   sandbox:
     timeout_s: 10
     row_cap: 10000

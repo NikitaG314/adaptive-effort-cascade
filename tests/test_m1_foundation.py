@@ -15,6 +15,7 @@ from aec.cost import compute_cost_usd
 from aec.data.loaders import load_tasks_jsonl, prepare_bird, prepare_spider
 from aec.executor.anthropic import AnthropicExecutor, parse_anthropic_usage
 from aec.executor.factory import create_executor
+from aec.executor.gemini import GeminiExecutor, parse_gemini_usage
 from aec.executor.mock import MockExecutor, ScriptedResponse
 from aec.executor.openai import OpenAIExecutor, parse_openai_usage
 from aec.models import Context, LevelConfig, PlannedCall, State, Task, Usage
@@ -212,6 +213,11 @@ def test_sql_oracle_sandbox(tmp_path: Path) -> None:
     )
     assert verifier.check(task, slow_sql).signal == "timeout"
 
+    # Path traversal in db_id must be rejected
+    bad_db_task = task.model_copy(update={"db_id": "../../etc"})
+    with pytest.raises(ValueError, match="Invalid db_id"):
+        verifier.check(bad_db_task, "SELECT 1")
+
 
 def test_provider_usage_parsing_retry_and_factory() -> None:
     ant_raw = SimpleNamespace(
@@ -264,12 +270,53 @@ def test_provider_usage_parsing_retry_and_factory() -> None:
     assert attempt.output == "SELECT 1;"
     assert attempt.usage == u_ant
 
-    bad_lvl = _level().model_copy(update={"request_params": {"effort": "TODO_VERIFY"}})
+    bad_lvl = _level().model_copy(
+        update={"request_params": {"output_config": {"effort": "TODO_VERIFY"}}}
+    )
     with pytest.raises(ValueError, match="TODO_VERIFY"):
         asyncio.run(exec_ant.run(task, bad_lvl, ctx))
 
     assert isinstance(create_executor("mock"), MockExecutor)
     assert isinstance(create_executor("openai_compatible"), OpenAIExecutor)
+    assert isinstance(create_executor("google"), GeminiExecutor)
+    assert isinstance(create_executor("gemini"), GeminiExecutor)
+
+    # Gemini usage parsing + separate thinking-token billing + 429 retry via .code
+    gem_raw = SimpleNamespace(
+        prompt_token_count=1000,
+        cached_content_token_count=400,
+        candidates_token_count=100,
+        thoughts_token_count=300,
+    )
+    u_gem = parse_gemini_usage(gem_raw)
+    assert u_gem == Usage(
+        tokens_in=600, tokens_out=100, tokens_thinking=300, cache_read=400, cache_write=0
+    )
+
+    class _FakeGem429(Exception):
+        code = 429
+
+    gem_calls = 0
+
+    class _FakeGemModels:
+        async def generate_content(self, **kwargs: Any) -> Any:
+            nonlocal gem_calls
+            gem_calls += 1
+            if gem_calls == 1:
+                raise _FakeGem429("quota")
+            return SimpleNamespace(text="SELECT 1;", usage_metadata=gem_raw)
+
+    fake_gem = SimpleNamespace(aio=SimpleNamespace(models=_FakeGemModels()))
+    exec_gem = GeminiExecutor(client=fake_gem, max_retries=2)
+    gem_lvl = _level(provider="google", price_in=1.0, price_out=4.0, price_cr=0.1, price_cw=0.0)
+    gem_lvl = gem_lvl.model_copy(
+        update={"request_params": {"thinking_config": {"thinking_level": "low"}}}
+    )
+    gem_att = asyncio.run(exec_gem.run(task, gem_lvl, ctx))
+    assert gem_calls == 2
+    assert gem_att.output == "SELECT 1;"
+    # (600*1.0 + 400*0.1 + (100+300)*4.0) / 1e6 = (600 + 40 + 1600) / 1e6 = 0.00224
+    assert gem_att.cost_usd == pytest.approx(0.00224)
 
 
 def test_data_loaders(tmp_path: Path) -> None:

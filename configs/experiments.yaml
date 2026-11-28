@@ -8,7 +8,7 @@ experiment:
     max_total_usd: TODO_SET     # set after `aec estimate`
     max_usd_per_task: TODO_SET
     max_escalations: 3
-    max_attempts_per_task: 8
+    max_attempts_per_task: 20     # allows P4 (5 attempts/level * 4 levels)
     max_wall_seconds_per_task: 120
   strategies:
     S1: { router: fixed, level: L0, policy: P0, verifier: none }

@@ -1,51 +1,58 @@
 # Model ids, providers, request params, and prices live ONLY here.
-# Supported providers are resolved via executor/factory.py (e.g. anthropic, openai, google, openai_compatible).
-# Levels in a single ladder may use different providers.
-# Verify every value against current official provider docs before use.
-# Real executors refuse to run while any TODO_VERIFY remains.
+# Supported providers via executor/factory.py: google (gemini), openai, openai_compatible, anthropic, mock.
+# Levels in a single ladder may mix providers.
+# Verified against official Google AI Developer API pricing and docs as of 2026-11-28:
+#   - Gemini 3.x: `thinking_config: { thinking_level: minimal|low|medium|high }` (replaces thinking_budget).
+#   - Thinking tokens (`thoughts_token_count`) are billed at the standard output rate (`thinking_billed_separately=True`).
+#   - Alternative verified provider rates (per MTok, 2026-11-28):
+#       openai / gpt-5-mini:       in 0.25, out 2.00,  cache_read 0.025, cache_write 0.0   (reasoning_effort)
+#       openai / gpt-5:            in 1.25, out 10.00, cache_read 0.125, cache_write 0.0   (reasoning_effort)
+#       anthropic / claude-haiku-5-5 (<=100K): in 0.10, out 0.50,  cache_read 0.01, cache_write 0.125 (output_config.effort)
+#       anthropic / claude-sonnet-5-5:         in 2.00, out 10.00, cache_read 0.10, cache_write 2.50  (output_config.effort)
+#       anthropic / claude-opus-5-5:           in 4.00, out 20.00, cache_read 0.20, cache_write 5.00  (output_config.effort)
 ladder: [L0, L1, L2, L3]
 levels:
   - id: L0
-    provider: anthropic
-    model: claude-haiku-5-5
-    request_params: { effort: TODO_VERIFY }      # verify parameter name and allowed values in provider docs
+    provider: google
+    model: gemini-3.8-flash
+    request_params: { thinking_config: { thinking_level: minimal } }
     max_output_tokens: 1024
     temperature: 0.0
-    price_in_per_mtok: TODO_VERIFY
-    price_out_per_mtok: TODO_VERIFY
-    price_cache_read_per_mtok: TODO_VERIFY
-    price_cache_write_per_mtok: TODO_VERIFY
-    price_as_of: TODO_VERIFY
+    price_in_per_mtok: 0.75
+    price_out_per_mtok: 3.75
+    price_cache_read_per_mtok: 0.075
+    price_cache_write_per_mtok: 0.0
+    price_as_of: 2026-11-28
   - id: L1
-    provider: anthropic
-    model: claude-haiku-5-5
-    request_params: { effort: TODO_VERIFY }      # higher than L0
+    provider: google
+    model: gemini-3.8-flash
+    request_params: { thinking_config: { thinking_level: medium } }
     max_output_tokens: 4096
     temperature: null
-    price_in_per_mtok: TODO_VERIFY
-    price_out_per_mtok: TODO_VERIFY
-    price_cache_read_per_mtok: TODO_VERIFY
-    price_cache_write_per_mtok: TODO_VERIFY
-    price_as_of: TODO_VERIFY
+    price_in_per_mtok: 0.75
+    price_out_per_mtok: 3.75
+    price_cache_read_per_mtok: 0.075
+    price_cache_write_per_mtok: 0.0
+    price_as_of: 2026-11-28
   - id: L2
-    provider: anthropic
-    model: claude-sonnet-5-5
-    request_params: { effort: TODO_VERIFY }
+    provider: google
+    model: gemini-3.1-pro-preview
+    request_params: { thinking_config: { thinking_level: medium } }
     max_output_tokens: 4096
     temperature: null
-    price_in_per_mtok: TODO_VERIFY
-    price_out_per_mtok: TODO_VERIFY
-    price_cache_read_per_mtok: TODO_VERIFY
-    price_cache_write_per_mtok: TODO_VERIFY
-    price_as_of: TODO_VERIFY
+    price_in_per_mtok: 2.00
+    price_out_per_mtok: 12.00
+    price_cache_read_per_mtok: 0.20
+    price_cache_write_per_mtok: 0.0
+    price_as_of: 2026-11-28
   - id: L3
-    provider: anthropic
-    model: claude-opus-5-5
-    request_params: { effort: TODO_VERIFY }      # highest
+    provider: google
+    model: gemini-3.1-pro-preview
+    request_params: { thinking_config: { thinking_level: high } }
     max_output_tokens: 8192
     temperature: null
-    price_in_per_mtok: TODO_VERIFY
-    price_out_per_mtok: TODO_VERIFY
-    price_cache_read_per_mtok: TODO_VERIFY
-    price_cache_write_per_mtok: TODO_VERIFY
-    price_as_of: TODO_VERIFY
+    price_in_per_mtok: 2.00
+    price_out_per_mtok: 12.00
+    price_cache_read_per_mtok: 0.20
+    price_cache_write_per_mtok: 0.0
+    price_as_of: 2026-11-28
