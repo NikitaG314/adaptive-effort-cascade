@@ -1,0 +1,51 @@
+# Model ids, providers, request params, and prices live ONLY here.
+# Supported providers are resolved via executor/factory.py (e.g. anthropic, openai, google, openai_compatible).
+# Levels in a single ladder may use different providers.
+# Verify every value against current official provider docs before use.
+# Real executors refuse to run while any TODO_VERIFY remains.
+ladder: [L0, L1, L2, L3]
+levels:
+  - id: L0
+    provider: anthropic
+    model: claude-haiku-5-5
+    request_params: { effort: TODO_VERIFY }      # verify parameter name and allowed values in provider docs
+    max_output_tokens: 1024
+    temperature: 0.0
+    price_in_per_mtok: TODO_VERIFY
+    price_out_per_mtok: TODO_VERIFY
+    price_cache_read_per_mtok: TODO_VERIFY
+    price_cache_write_per_mtok: TODO_VERIFY
+    price_as_of: TODO_VERIFY
+  - id: L1
+    provider: anthropic
+    model: claude-haiku-5-5
+    request_params: { effort: TODO_VERIFY }      # higher than L0
+    max_output_tokens: 4096
+    temperature: null
+    price_in_per_mtok: TODO_VERIFY
+    price_out_per_mtok: TODO_VERIFY
+    price_cache_read_per_mtok: TODO_VERIFY
+    price_cache_write_per_mtok: TODO_VERIFY
+    price_as_of: TODO_VERIFY
+  - id: L2
+    provider: anthropic
+    model: claude-sonnet-5-5
+    request_params: { effort: TODO_VERIFY }
+    max_output_tokens: 4096
+    temperature: null
+    price_in_per_mtok: TODO_VERIFY
+    price_out_per_mtok: TODO_VERIFY
+    price_cache_read_per_mtok: TODO_VERIFY
+    price_cache_write_per_mtok: TODO_VERIFY
+    price_as_of: TODO_VERIFY
+  - id: L3
+    provider: anthropic
+    model: claude-opus-5-5
+    request_params: { effort: TODO_VERIFY }      # highest
+    max_output_tokens: 8192
+    temperature: null
+    price_in_per_mtok: TODO_VERIFY
+    price_out_per_mtok: TODO_VERIFY
+    price_cache_read_per_mtok: TODO_VERIFY
+    price_cache_write_per_mtok: TODO_VERIFY
+    price_as_of: TODO_VERIFY

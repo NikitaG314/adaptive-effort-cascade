@@ -1,0 +1,63 @@
+# TASKS.md
+
+Execute in order. Check a box only when code, tests, lint, and types are green. Each milestone ends with an acceptance command.
+
+## M0. Scaffolding
+- [x] `pyproject.toml` (uv), `src/aec` package, ruff/mypy/pytest config, `.gitignore` (results/, data/raw/, .env)
+- [x] GitHub Actions: ruff, mypy, pytest (offline)
+- [x] `models.py` per ARCHITECTURE.md section 2
+- [x] `config.py`: load and validate YAML; reject experiment configs missing budget caps (AGENTS.md rule 14)
+- [x] `cli.py` skeleton with commands: run, estimate, report, freeze, prepare-data
+- Acceptance: `uv run pytest -q` green; `uv run aec --help` lists the five commands.
+
+## M1. Foundation: execution, verification, cost, trace
+- [ ] `executor/base.py`, `executor/mock.py` (scripted outputs, usage, latency, failures)
+- [ ] `executor/anthropic.py`, `executor/openai.py` (or OpenAI-compatible), and `executor/factory.py` (official SDKs; params from `request_params`; usage parsing with fixtures; retry on 429/5xx; concurrency limit)
+- [ ] `cost.py` with tests for cache read/write and thinking-token handling
+- [ ] `cache.py` deterministic key; test warm-cache re-run makes zero calls
+- [ ] `trace.py` JSONL + SQLite; schema per ARCHITECTURE.md section 8
+- [ ] `verifier/sql_oracle.py` with read-only sandbox, timeout, row cap, single-statement SELECT/WITH check; tests for: DML rejected, multiple statements rejected, timeout, order-insensitive compare
+- [ ] `data/` loaders and `prepare-data` for Spider and BIRD (download instructions, license notes, no data committed)
+- [ ] `budget.py` with tests for each limit
+- Acceptance: run S1 and S2 on 20 dev tasks with MockExecutor; traces written; costs match hand-computed fixtures.
+
+## M2. Cascade
+- [ ] `router/fixed.py`
+- [ ] `policy/cascade.py` (P2, P2b via `ladder` config), stop rules, `blocked` classification
+- [ ] `harness.py`: bounded concurrency, resumable, manifest, shared cache
+- [ ] Core solve loop per ARCHITECTURE.md section 1
+- [ ] Tests with scripted Mock: pass at L0; pass at L2 after two failures; budget denial mid-cascade; max_escalations stop; top-level fail
+- Acceptance: S1, S2, S4 on 50 dev tasks with real executor under a small `max_total_usd`; `aec report` produces a table.
+
+## M3. Remaining strategies and deployable verifier
+- [ ] `router/static.py` (rule-based) and threshold tuning script (dev only)
+- [ ] `policy/selfescalate.py` (P3, variants S5 and S5b)
+- [ ] `policy/scaffolding.py` (P4: retry with feedback, best-of-N)
+- [ ] `verifier/sql_deployable.py` incl. self-consistency; test that ground truth is never accessed (sentinel test)
+- [ ] Verbalized confidence capture (structured output field) for H4
+- Acceptance: all strategies S1-S8 run on 50 dev tasks via one command.
+
+## M4. Statistics and report
+- [ ] `stats.py`: bootstrap CI, McNemar exact, paired bootstrap, non-inferiority, Holm, Spearman, AUROC; unit tests against known values
+- [ ] `report.py`: metrics table with CIs, per-difficulty table, Pareto plot, escalation funnel, wasted spend
+- [ ] `aec estimate`: projected cost per strategy from token statistics of dev runs
+- [ ] `aec freeze` and the `--final` guard (AGENTS.md rule 8) with tests
+- Acceptance: report regenerates from traces with zero API calls (assert via cache/mock guard).
+
+## M5. Experiment, documentation, skill
+- [ ] Custom held-out set (100+ tasks, new schema, gold SQL verified by hand)
+- [ ] Dev runs per EVAL_PLAN.md section 6 steps 1-4; ablations
+- [ ] Freeze; final test run (once)
+- [ ] `docs/RESULTS.md` per PRD section 9; `docs/DESIGN.md`; `README.md`
+- [ ] Skill package, see below
+- Acceptance: PRD section 9 checklist fully satisfied.
+
+### Skill package (`skill/`)
+- [ ] `SKILL.md` (provided as a draft in `skill/SKILL.md`; refine after results exist and insert real findings)
+- [ ] `references/signals.md`: catalog of escalation signals with reliability notes (from RESULTS)
+- [ ] `references/policies.md`: P0-P4, when to use which, with measured tradeoffs
+- [ ] `references/verifiers.md`: verifier patterns per domain (SQL, JSON schema, code with tests) and pitfalls
+- [ ] `references/eval-design.md`: dataset sizing, non-inferiority, paired tests, contamination
+- [ ] `scripts/estimate_cost.py`, `scripts/pareto_plot.py` (standalone, read JSONL traces)
+- [ ] `templates/levels.yaml`, `templates/trace_schema.json`, `templates/policy_skeleton.py`
+- [ ] 3-5 test scenarios in `skill/tests/scenarios.md`: (1) domain with test-based verifier, expect cascade proposal; (2) domain with no verifier, expect refusal to implement escalation and a proposal to build a verifier first; (3) user asks to rely on model self-confidence only, expect pushback citing measured calibration; (4) small eval set (n=100), expect warning about statistical power; (5) task needs missing data/tool, expect no escalation.
