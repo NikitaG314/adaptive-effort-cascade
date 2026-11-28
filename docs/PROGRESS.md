@@ -75,4 +75,21 @@ Acceptance commands:
 - `uv run mypy src`: `Success: no issues found in 32 source files`
 - `uv run pytest -v`: `19 passed` (verifies `StaticRouter` + tuning, `SqlDeployableVerifier` sentinel isolation + self-consistency, `S5b` tool-only escalation, `P4` retry + `best_of_n`, verbalized confidence extraction, and all strategies `S1`–`S8` on 50 dev tasks via a single `aec run --strategy all` command + `aec report`).
 
+## M4. Statistics and report
+
+### Implemented Components
+- **Statistical Suite (`src/aec/stats.py`)**:
+  - `bootstrap_ci` (percentile bootstrap with fixed seed), `mcnemar_exact`, `paired_bootstrap_diff`, `paired_bootstrap_cost_reduction` (SC2), `non_inferiority_test` (SC1 one-sided 95% CI), `holm_correction`, `spearman_correlation` (H5), and `compute_auroc` (H4 exact Mann-Whitney U with average midranks).
+- **Report & Pareto Plot (`src/aec/report.py`)**:
+  - `generate_report` reads `traces.db` (zero API calls) and writes `summary.md` and `pareto.png` (`matplotlib` `Agg` backend): strategy metrics table with 95% bootstrap CIs (accuracy, mean cost, wasted spend on escalated attempts, p95 latency, escalation rate), escalation funnel (final level share), and per-difficulty breakdown.
+- **Cost Estimation & Split Freezing (`src/aec/cli.py`)**:
+  - `aec estimate`: projects per-strategy mean and total USD cost without API calls, using observed mean tokens per level from dev `traces.db` when `--run-id` is supplied, or prompt/max-output upper bounds otherwise. Refuses `TODO_VERIFY` pricing.
+  - `aec freeze`: writes stratified `dev`/`test` task IDs and `config_hash` into `splits_file`, enforced by `check_frozen_test_guard` on `--split test` (`--final` + matching `config_hash` required).
+
+### Acceptance & Verification
+- `uv run ruff check .`: `All checks passed!`
+- `uv run ruff format --check src tests`: `40 files already formatted`
+- `uv run mypy src`: `Success: no issues found in 33 source files`
+- `uv run pytest -v`: `27 passed` (includes `test_m4_estimate_freeze_final_guard_and_zero_call_report` asserting `aec report` never constructs any executor).
+
 

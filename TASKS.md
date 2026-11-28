@@ -38,10 +38,10 @@ Execute in order. Check a box only when code, tests, lint, and types are green. 
 - Acceptance: all strategies S1-S8 run on 50 dev tasks via one command. *(Verified with `aec run --strategy all` + `MockExecutor` across S1, S2, S3, S4, S5, S5b, S6, S7, S8.)*
 
 ## M4. Statistics and report
-- [ ] `stats.py`: bootstrap CI, McNemar exact, paired bootstrap, non-inferiority, Holm, Spearman, AUROC; unit tests against known values
-- [ ] `report.py`: metrics table with CIs, per-difficulty table, Pareto plot, escalation funnel, wasted spend
-- [ ] `aec estimate`: projected cost per strategy from token statistics of dev runs
-- [ ] `aec freeze` and the `--final` guard (AGENTS.md rule 8) with tests
+- [x] `stats.py`: bootstrap CI, McNemar exact, paired bootstrap, non-inferiority, Holm, Spearman, AUROC; unit tests against known values
+- [x] `report.py`: metrics table with CIs, per-difficulty table, Pareto plot, escalation funnel, wasted spend
+- [x] `aec estimate`: projected cost per strategy from token statistics of dev runs
+- [x] `aec freeze` and the `--final` guard (AGENTS.md rule 8) with tests
 - Acceptance: report regenerates from traces with zero API calls (assert via cache/mock guard).
 
 ## M5. Experiment, documentation, skill

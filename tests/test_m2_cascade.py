@@ -405,16 +405,16 @@ def test_harness_shared_cache_resume_50_tasks_and_report(tmp_path: Path) -> None
     assert (run_dir / "manifest.json").exists()
 
     table = generate_summary_table(run_dir)
-    assert "| S1 | 50 | 70.0% |" in table
-    assert "| S2 | 50 | 100.0% |" in table
-    assert "| S4 | 50 | 100.0% |" in table
+    assert "| S1 | 50 | 70.0 [" in table
+    assert "| S2 | 50 | 100.0 [" in table
+    assert "| S4 | 50 | 100.0 [" in table
 
     runner = CliRunner()
     cli_res = runner.invoke(
         app, ["report", "--run-id", "dev50", "--results-dir", str(tmp_path / "results")]
     )
     assert cli_res.exit_code == 0
-    assert "| S4 | 50 | 100.0% |" in cli_res.output
+    assert "| S4 | 50 | 100.0 [" in cli_res.output
 
 
 def test_frozen_test_guard_and_unverified_refusal(tmp_path: Path) -> None:

@@ -1,4 +1,8 @@
 import asyncio
+import json
+import random
+import sqlite3
+from collections import defaultdict
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -11,16 +15,22 @@ from aec.config import (
     load_levels_config,
     load_policies_config,
 )
-from aec.cost import ensure_prices_verified
+from aec.cost import compute_cost_usd, ensure_prices_verified
 from aec.data.loaders import load_tasks_jsonl, prepare_bird, prepare_spider
 from aec.executor.factory import create_executor
-from aec.harness import check_frozen_test_guard, run_strategy_split
-from aec.models import Task
+from aec.executor.mock import estimate_planned_call
+from aec.harness import (
+    SYSTEM_PROMPT,
+    build_task_prompt,
+    check_frozen_test_guard,
+    run_strategy_split,
+)
+from aec.models import Context, Task, Usage
 from aec.policy.base import EscalationPolicy
 from aec.policy.cascade import CascadePolicy, FixedPolicy
 from aec.policy.scaffolding import CascadeScaffoldPolicy
 from aec.policy.selfescalate import SelfEscalatePolicy
-from aec.report import generate_summary_table
+from aec.report import generate_report
 from aec.router.base import Router
 from aec.router.fixed import FixedRouter
 from aec.router.static import StaticRouter
@@ -235,9 +245,79 @@ def run(
 @app.command()
 def estimate(
     config: str = typer.Option(..., "--config", help="Path to experiments.yaml"),
+    levels_path: Annotated[Path, typer.Option("--levels", help="Path to levels.yaml")] = Path(
+        "configs/levels.yaml"
+    ),
+    policies_path: Annotated[Path, typer.Option("--policies", help="Path to policies.yaml")] = Path(
+        "configs/policies.yaml"
+    ),
+    data_dir: Annotated[Path, typer.Option("--data-dir", help="Processed JSONL data dir")] = Path(
+        "data/processed"
+    ),
+    run_id: str | None = typer.Option(None, "--run-id", help="Optional dev run ID for token stats"),
+    results_dir: Annotated[Path, typer.Option("--results-dir", help="Results root dir")] = Path(
+        "results"
+    ),
 ) -> None:
     """Estimate cost per strategy without making API calls."""
-    raise typer.Exit(code=0)
+    exp_cfg = load_experiment_config(Path(config))
+    lvl_cfg = load_levels_config(levels_path)
+    pol_cfg = load_policies_config(policies_path)
+    exp = exp_cfg.experiment
+
+    levels_by_id = {lvl.id: lvl for lvl in lvl_cfg.levels}
+    for lvl in levels_by_id.values():
+        if lvl.provider.lower() != "mock":
+            ensure_prices_verified(lvl)
+
+    tasks: list[Task] = []
+    for ds in exp.datasets:
+        jsonl = data_dir / f"{ds}.jsonl"
+        if jsonl.exists():
+            tasks.extend(load_tasks_jsonl(jsonl))
+    if not tasks:
+        raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
+
+    # Use observed mean tokens from dev traces.db if available; otherwise prompt/max_output bound.
+    obs_tokens: dict[str, tuple[float, float]] = {}
+    if run_id is not None:
+        db_path = results_dir / run_id / "traces.db"
+        if db_path.exists():
+            conn = sqlite3.connect(db_path)
+            try:
+                rows = conn.execute(
+                    "SELECT level_id, AVG(tokens_in), AVG(tokens_out) "
+                    "FROM attempts GROUP BY level_id"
+                ).fetchall()
+                obs_tokens = {str(r[0]): (float(r[1]), float(r[2])) for r in rows}
+            finally:
+                conn.close()
+
+    static_cfg = pol_cfg.router.get("static")
+    lines = [
+        "| Strategy | Tasks | Est. Mean Cost ($) | Est. Total Cost ($) |",
+        "|---|---:|---:|---:|",
+    ]
+    for strat_id, strat_cfg in exp.strategies.items():
+        router = _build_router(
+            strat_cfg.router,
+            strat_cfg.level,
+            lvl_cfg.ladder[0],
+            static_cfg if isinstance(static_cfg, dict) else None,
+        )
+        total = 0.0
+        for t in tasks:
+            lid = router.route(t)
+            lvl = levels_by_id[lid]
+            if lid in obs_tokens:
+                avg_in, avg_out = obs_tokens[lid]
+                cost = compute_cost_usd(Usage(tokens_in=int(avg_in), tokens_out=int(avg_out)), lvl)
+            else:
+                ctx = Context(system_prompt=SYSTEM_PROMPT, task_prompt=build_task_prompt(t))
+                cost = estimate_planned_call(lvl, ctx).max_cost_usd
+            total += cost
+        lines.append(f"| {strat_id} | {len(tasks)} | {total / len(tasks):.6f} | {total:.6f} |")
+    typer.echo("\n".join(lines))
 
 
 @app.command()
@@ -246,18 +326,88 @@ def report(
     results_dir: Annotated[Path, typer.Option("--results-dir", help="Results root dir")] = Path(
         "results"
     ),
+    data_dir: Annotated[Path, typer.Option("--data-dir", help="Processed JSONL data dir")] = Path(
+        "data/processed"
+    ),
+    n_resamples: int = typer.Option(1000, "--bootstrap-resamples", help="Bootstrap resamples"),
 ) -> None:
-    """Generate metrics tables and Pareto plot from traces."""
-    table = generate_summary_table(results_dir / run_id)
+    """Generate metrics tables and Pareto plot from traces (zero API calls)."""
+    tasks_by_id: dict[str, Task] = {}
+    if data_dir.exists():
+        for jsonl in sorted(data_dir.glob("*.jsonl")):
+            for t in load_tasks_jsonl(jsonl):
+                tasks_by_id[t.id] = t
+    table = generate_report(
+        results_dir / run_id,
+        tasks_by_id=tasks_by_id or None,
+        n_resamples=n_resamples,
+    )
     typer.echo(table)
 
 
 @app.command()
 def freeze(
     config: str = typer.Option(..., "--config", help="Path to experiments.yaml"),
+    levels_path: Annotated[Path, typer.Option("--levels", help="Path to levels.yaml")] = Path(
+        "configs/levels.yaml"
+    ),
+    policies_path: Annotated[Path, typer.Option("--policies", help="Path to policies.yaml")] = Path(
+        "configs/policies.yaml"
+    ),
+    data_dir: Annotated[Path, typer.Option("--data-dir", help="Processed JSONL data dir")] = Path(
+        "data/processed"
+    ),
+    dev_ratio: float = typer.Option(0.3, "--dev-ratio", help="Fraction of tasks in dev split"),
 ) -> None:
-    """Freeze test split and config hash into data/splits.json."""
-    raise typer.Exit(code=0)
+    """Freeze stratified dev/test splits and config hash into splits_file."""
+    exp_cfg = load_experiment_config(Path(config))
+    lvl_cfg = load_levels_config(levels_path)
+    pol_cfg = load_policies_config(policies_path)
+    exp = exp_cfg.experiment
+
+    config_hash = hash_json(
+        {
+            "experiment": exp_cfg.model_dump(mode="json"),
+            "levels": lvl_cfg.model_dump(mode="json"),
+            "policies": pol_cfg.model_dump(mode="json"),
+        }
+    )
+
+    tasks: list[Task] = []
+    for ds in exp.datasets:
+        jsonl = data_dir / f"{ds}.jsonl"
+        if jsonl.exists():
+            tasks.extend(load_tasks_jsonl(jsonl))
+    if not tasks:
+        raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
+
+    rng = random.Random(exp.seed)
+    by_diff: dict[str, list[str]] = defaultdict(list)
+    for t in tasks:
+        by_diff[t.difficulty].append(t.id)
+
+    dev_ids: list[str] = []
+    test_ids: list[str] = []
+    for diff in sorted(by_diff):
+        ids = list(by_diff[diff])
+        rng.shuffle(ids)
+        n_dev = max(1, int(round(len(ids) * dev_ratio))) if len(ids) > 1 else 0
+        dev_ids.extend(ids[:n_dev])
+        test_ids.extend(ids[n_dev:])
+
+    splits_path = Path(exp.splits_file)
+    splits_path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "config_hash": config_hash,
+        "seed": exp.seed,
+        "dev": dev_ids,
+        "test": test_ids,
+    }
+    splits_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    typer.echo(
+        f"Frozen {len(dev_ids)} dev and {len(test_ids)} test tasks in {splits_path} "
+        f"(config_hash={config_hash[:12]})."
+    )
 
 
 @app.command(name="prepare-data")
