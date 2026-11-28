@@ -22,9 +22,15 @@ def _strip_comments_and_strings(sql: str) -> str:
     return sql
 
 
+def extract_sql(text: str) -> str:
+    """Extract SQL from optional markdown code fences."""
+    fenced = re.search(r"```(?:sql|sqlite)?\s*(.*?)```", text, flags=re.IGNORECASE | re.DOTALL)
+    return fenced.group(1).strip() if fenced else text.strip()
+
+
 def validate_single_select(sql: str) -> str | None:
     """Return normalized SQL if it is a single SELECT/WITH statement, else None."""
-    cleaned = sql.strip()
+    cleaned = extract_sql(sql)
     if cleaned.endswith(";"):
         cleaned = cleaned[:-1].strip()
     if not cleaned:
@@ -115,6 +121,12 @@ class SqlOracleVerifier:
             )
 
         db_path = self._db_path(task.db_id)
+        if not db_path.exists():
+            return VerifierResult(
+                passed=False,
+                signal="exec_error",
+                detail=f"BLOCKED: missing database file {db_path.name}",
+            )
         try:
             gold_rows = execute_readonly_sqlite(
                 db_path, task.gold_sql, timeout_s=self._timeout_s, row_cap=self._row_cap

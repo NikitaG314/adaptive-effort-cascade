@@ -122,5 +122,61 @@ class TraceLogger:
         )
         self._conn.commit()
 
+    def completed_tasks(self, run_id: str, strategy: str) -> set[str]:
+        rows = self._conn.execute(
+            """
+            SELECT DISTINCT task_id FROM attempts
+            WHERE run_id = ? AND strategy = ? AND final_status IS NOT NULL
+            """,
+            (run_id, strategy),
+        ).fetchall()
+        return {str(r[0]) for r in rows}
+
+    def mark_task_final(
+        self,
+        *,
+        run_id: str,
+        task_id: str,
+        strategy: str,
+        step: int,
+        final_status: str,
+        oracle_correct: bool | None,
+    ) -> None:
+        """Set final_status and oracle_correct on an already-logged final attempt."""
+        self._conn.execute(
+            """
+            UPDATE attempts
+            SET final_status = ?, oracle_correct = ?
+            WHERE run_id = ? AND task_id = ? AND strategy = ? AND step = ?
+            """,
+            (
+                final_status,
+                None if oracle_correct is None else int(oracle_correct),
+                run_id,
+                task_id,
+                strategy,
+                step,
+            ),
+        )
+        self._conn.commit()
+        if self._jsonl_path.exists():
+            lines = self._jsonl_path.read_text(encoding="utf-8").splitlines()
+            updated: list[str] = []
+            for line in lines:
+                if not line.strip():
+                    continue
+                rec = TraceRecord.model_validate_json(line)
+                if (
+                    rec.run_id == run_id
+                    and rec.task_id == task_id
+                    and rec.strategy == strategy
+                    and rec.step == step
+                ):
+                    rec = rec.model_copy(
+                        update={"final_status": final_status, "oracle_correct": oracle_correct}
+                    )
+                updated.append(rec.model_dump_json())
+            self._jsonl_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+
     def close(self) -> None:
         self._conn.close()

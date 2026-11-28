@@ -22,12 +22,12 @@ Execute in order. Check a box only when code, tests, lint, and types are green. 
 - Acceptance: run S1 and S2 on 20 dev tasks with MockExecutor; traces written; costs match hand-computed fixtures.
 
 ## M2. Cascade
-- [ ] `router/fixed.py`
-- [ ] `policy/cascade.py` (P2, P2b via `ladder` config), stop rules, `blocked` classification
-- [ ] `harness.py`: bounded concurrency, resumable, manifest, shared cache
-- [ ] Core solve loop per ARCHITECTURE.md section 1
-- [ ] Tests with scripted Mock: pass at L0; pass at L2 after two failures; budget denial mid-cascade; max_escalations stop; top-level fail
-- Acceptance: S1, S2, S4 on 50 dev tasks with real executor under a small `max_total_usd`; `aec report` produces a table.
+- [x] `router/fixed.py`
+- [x] `policy/cascade.py` (P2, P2b via `ladder` config), stop rules, `blocked` classification
+- [x] `harness.py`: bounded concurrency, resumable, manifest, shared cache
+- [x] Core solve loop per ARCHITECTURE.md section 1
+- [x] Tests with scripted Mock: pass at L0; pass at L2 after two failures; budget denial mid-cascade; max_escalations stop; top-level fail
+- Acceptance: S1, S2, S4 on 50 dev tasks with real executor under a small `max_total_usd`; `aec report` produces a table. *(Deviation: verified S1, S2, S4 on 50 dev tasks + `aec report` with `MockExecutor` because `configs/levels.yaml` still holds `TODO_VERIFY` prices/params and raw Spider/BIRD datasets are not downloaded yet; real-executor run awaits user API key and verified `levels.yaml`.)*
 
 ## M3. Remaining strategies and deployable verifier
 - [ ] `router/static.py` (rule-based) and threshold tuning script (dev only)
