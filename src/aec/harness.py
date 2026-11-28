@@ -1,5 +1,6 @@
 import asyncio
 import json
+import re
 import subprocess
 import time
 from collections import Counter
@@ -23,6 +24,7 @@ from aec.policy.base import EscalationPolicy
 from aec.router.base import Router
 from aec.trace import TraceLogger, TraceRecord
 from aec.verifier.base import Verifier
+from aec.verifier.sql_deployable import SqlDeployableVerifier
 
 SYSTEM_PROMPT = (
     "You are an expert SQLite assistant. Return ONLY a single valid SQLite SELECT or WITH query "
@@ -30,6 +32,26 @@ SYSTEM_PROMPT = (
 )
 
 FinalStatus = Literal["passed", "failed", "blocked", "budget_exceeded"]
+
+
+def extract_sql_and_confidence(raw_output: str) -> tuple[str, float | None]:
+    """Extract SQL and optional verbalized confidence [0, 1] from JSON or text output."""
+    text = raw_output.strip()
+    if text.startswith("{"):
+        try:
+            obj = json.loads(text)
+            if isinstance(obj, dict) and "sql" in obj:
+                conf = obj.get("confidence")
+                parsed_conf = float(conf) if isinstance(conf, int | float) else None
+                return str(obj["sql"]).strip(), parsed_conf
+        except json.JSONDecodeError:
+            pass
+    m = re.search(r"CONFIDENCE:\s*([01](?:\.\d+)?)", text, flags=re.IGNORECASE)
+    if m:
+        conf_val = float(m.group(1))
+        cleaned = re.sub(r"CONFIDENCE:\s*[01](?:\.\d+)?", "", text, flags=re.IGNORECASE).strip()
+        return cleaned, conf_val
+    return raw_output, None
 
 
 def build_task_prompt(task: Task) -> str:
@@ -99,6 +121,7 @@ async def solve_task(
     seed: int,
     config_hash: str,
     git_commit: str,
+    self_consistency_k: int = 1,
 ) -> TaskResult:
     """Execute the core solve loop per ARCHITECTURE.md section 1."""
     level_id = router.route(task)
@@ -110,6 +133,7 @@ async def solve_task(
     escalations = 0
     feedback: str | None = None
     t_start = time.monotonic()
+    pending_best_of_n = 0
 
     step = 0
     while True:
@@ -221,6 +245,14 @@ async def solve_task(
             if cache is not None:
                 cache.put(cache_key, attempt)
 
+        extracted_sql, parsed_conf = extract_sql_and_confidence(attempt.output)
+        if parsed_conf is not None and attempt.verbalized_confidence is None:
+            attempt = attempt.model_copy(
+                update={"output": extracted_sql, "verbalized_confidence": parsed_conf}
+            )
+        elif extracted_sql != attempt.output:
+            attempt = attempt.model_copy(update={"output": extracted_sql})
+
         attempts.append(attempt)
         spent_usd += attempt.cost_usd
         total_latency_ms += attempt.latency_ms
@@ -229,6 +261,87 @@ async def solve_task(
             v_res = driving_verifier.check(task, attempt.output)
         else:
             v_res = VerifierResult(passed=True, signal="ok", detail="no_verifier")
+
+        # Self-consistency: K-1 extra billed/traced samples when deployable check passes.
+        if (
+            isinstance(driving_verifier, SqlDeployableVerifier)
+            and self_consistency_k > 1
+            and v_res.passed
+        ):
+            sc_outputs = [attempt.output]
+            for _ in range(self_consistency_k - 1):
+                sc_state = State(
+                    task=task,
+                    level_id=level_id,
+                    attempts=list(attempts),
+                    verifier_results=list(verifier_results) + [v_res],
+                    spent_usd=spent_usd,
+                    elapsed_s=time.monotonic() - t_start,
+                    escalations=escalations,
+                )
+                if not budget.authorize(sc_state, executor.estimate(task, level, context)):
+                    break
+                sc_key = make_cache_key(
+                    task_id=task.id,
+                    level_id=level.id,
+                    prompt_hash=prompt_hash,
+                    attempt_index=level_counts[level.id],
+                    seed=seed,
+                    request_params=level.request_params,
+                )
+                level_counts[level.id] += 1
+                sc_cached = cache.get(sc_key) if cache is not None else None
+                step += 1
+                if sc_cached is not None:
+                    sc_att = sc_cached.model_copy(update={"step": step})
+                    sc_hit = True
+                else:
+                    sc_att = await executor.run(task, level, context, step=step)
+                    sc_hit = False
+                    budget.record(sc_att.cost_usd)
+                    if cache is not None:
+                        cache.put(sc_key, sc_att)
+                sc_sql, _ = extract_sql_and_confidence(sc_att.output)
+                sc_att = sc_att.model_copy(update={"output": sc_sql})
+                attempts.append(sc_att)
+                spent_usd += sc_att.cost_usd
+                total_latency_ms += sc_att.latency_ms
+                sc_outputs.append(sc_att.output)
+                logger.log(
+                    TraceRecord(
+                        run_id=run_id,
+                        task_id=task.id,
+                        strategy=strategy_name,
+                        seed=seed,
+                        step=step,
+                        level_id=level.id,
+                        model=level.model,
+                        request_params_hash=hash_json(level.request_params),
+                        tokens_in=sc_att.usage.tokens_in,
+                        tokens_out=sc_att.usage.tokens_out,
+                        tokens_thinking=sc_att.usage.tokens_thinking,
+                        cache_read=sc_att.usage.cache_read,
+                        cache_write=sc_att.usage.cache_write,
+                        cost_usd=sc_att.cost_usd,
+                        latency_ms=sc_att.latency_ms,
+                        verifier_passed=True,
+                        verifier_signal="ok",
+                        verifier_detail="self_consistency_sample",
+                        action="best_of_n",
+                        escalation_reason="self_consistency",
+                        verbalized_confidence=sc_att.verbalized_confidence,
+                        final_status=None,
+                        oracle_correct=None,
+                        cache_hit=sc_hit,
+                        config_hash=config_hash,
+                        git_commit=git_commit,
+                        price_as_of=str(level.price_as_of),
+                    )
+                )
+                verifier_results.append(v_res)
+            v_res, chosen_sql = driving_verifier.check_consistency(task, sc_outputs)
+            attempt = attempt.model_copy(update={"output": chosen_sql})
+
         verifier_results.append(v_res)
 
         next_state = State(
@@ -248,6 +361,12 @@ async def solve_task(
             next_level_id: str | None = None
             next_feedback: str | None = None
             final_status = "passed"
+        elif pending_best_of_n > 1:
+            pending_best_of_n -= 1
+            action_kind = "best_of_n"
+            action_reason = "best_of_n_sample"
+            next_level_id = level_id
+            next_feedback = feedback
         elif driving_verifier is None:
             act = policy.next(next_state)
             action_kind = act.kind
@@ -278,7 +397,7 @@ async def solve_task(
                 task_id=task.id,
                 strategy=strategy_name,
                 seed=seed,
-                step=step,
+                step=attempts[-1].step if self_consistency_k > 1 else step,
                 level_id=level.id,
                 model=level.model,
                 request_params_hash=hash_json(level.request_params),
@@ -326,6 +445,10 @@ async def solve_task(
             escalations += 1
         elif action_kind == "retry":
             feedback = next_feedback
+        elif action_kind == "best_of_n":
+            if pending_best_of_n == 0:
+                pending_best_of_n = act.n or 3
+            feedback = next_feedback
         else:
             raise ValueError(f"Unsupported action kind in solve_task: {action_kind!r}")
 
@@ -350,6 +473,7 @@ async def run_strategy_split(
     seed: int,
     concurrency: int,
     config_hash: str,
+    self_consistency_k: int = 1,
 ) -> list[TaskResult]:
     """Run a strategy over tasks with bounded concurrency, resumability, and manifest writing."""
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -402,6 +526,7 @@ async def run_strategy_split(
                     seed=seed,
                     config_hash=config_hash,
                     git_commit=git_commit,
+                    self_consistency_k=self_consistency_k,
                 )
 
         return list(await asyncio.gather(*(_worker(t) for t in pending)))

@@ -30,12 +30,12 @@ Execute in order. Check a box only when code, tests, lint, and types are green. 
 - Acceptance: S1, S2, S4 on 50 dev tasks with real executor under a small `max_total_usd`; `aec report` produces a table. *(Deviation: verified S1, S2, S4 on 50 dev tasks + `aec report` with `MockExecutor` because `configs/levels.yaml` still holds `TODO_VERIFY` prices/params and raw Spider/BIRD datasets are not downloaded yet; real-executor run awaits user API key and verified `levels.yaml`.)*
 
 ## M3. Remaining strategies and deployable verifier
-- [ ] `router/static.py` (rule-based) and threshold tuning script (dev only)
-- [ ] `policy/selfescalate.py` (P3, variants S5 and S5b)
-- [ ] `policy/scaffolding.py` (P4: retry with feedback, best-of-N)
-- [ ] `verifier/sql_deployable.py` incl. self-consistency; test that ground truth is never accessed (sentinel test)
-- [ ] Verbalized confidence capture (structured output field) for H4
-- Acceptance: all strategies S1-S8 run on 50 dev tasks via one command.
+- [x] `router/static.py` (rule-based) and threshold tuning script (dev only)
+- [x] `policy/selfescalate.py` (P3, variants S5 and S5b)
+- [x] `policy/scaffolding.py` (P4: retry with feedback, best-of-N)
+- [x] `verifier/sql_deployable.py` incl. self-consistency; test that ground truth is never accessed (sentinel test)
+- [x] Verbalized confidence capture (structured output field) for H4
+- Acceptance: all strategies S1-S8 run on 50 dev tasks via one command. *(Verified with `aec run --strategy all` + `MockExecutor` across S1, S2, S3, S4, S5, S5b, S6, S7, S8.)*
 
 ## M4. Statistics and report
 - [ ] `stats.py`: bootstrap CI, McNemar exact, paired bootstrap, non-inferiority, Holm, Spearman, AUROC; unit tests against known values

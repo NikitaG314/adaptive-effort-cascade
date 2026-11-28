@@ -50,4 +50,29 @@ Acceptance commands:
 - `uv run pytest -v`: `15 passed in 7.99s` (verifies L0 pass, L2 pass after two failures, P2b skip-level top fail, mid-cascade budget denial, `max_escalations` stop, `blocked` stop, frozen test guard, 50-task S1/S2/S4 shared-cache run, resumability, and `aec report` Markdown table).
 - *Deviation note*: Real-executor 50-task run is deferred until `configs/levels.yaml` (`TODO_VERIFY`), `configs/experiments.yaml` (`TODO_SET`), API credentials, and raw Spider/BIRD datasets are supplied by the user.
 
+## M3. Remaining strategies and deployable verifier
+
+### Implemented Components
+- **Static Router & Threshold Tuning (`src/aec/router/static.py`)**:
+  - `estimate_difficulty` and `StaticRouter` classify tasks (`easy` / `medium` / `hard` / `extra`) using schema table count, question length, and `hard_keywords`, mapping directly to start levels via `configs/policies.yaml`.
+  - `tune_static_thresholds` provides a dev-only grid search over `(many_tables, long_question_chars)` to maximize separation between `easy` pass rate and harder failure rate.
+- **Self-Escalation Policy (`src/aec/policy/selfescalate.py`)**:
+  - `SelfEscalatePolicy` implements both `P3` (`S5`, `verifier_required=True`, logging `escalate_tool_called` as an auxiliary signal alongside verifier failure) and `P3b` (`S5b`, `verifier_required=False`, escalating *only* when the model invokes the self-escalation tool).
+- **Scaffolding Policy (`src/aec/policy/scaffolding.py`) & `best_of_n` Solve Loop (`src/aec/harness.py`)**:
+  - `CascadeScaffoldPolicy` (`P4` / `S6`) runs `retries_with_feedback` retries at the current level, then `best_of_n` samples at the same level, and only escalates after local scaffolding is exhausted.
+  - `solve_task` executes `best_of_n` samples with per-sample `BudgetController.authorize`, `ResponseCache` keying, and `TraceLogger` recording, stopping immediately if any sample passes.
+- **Deployable SQL Verifier (`src/aec/verifier/sql_deployable.py`)**:
+  - Strictly isolated from `task.gold_sql` (verified via a sentinel `Task` subclass raising `AssertionError` if `gold_sql` is ever accessed).
+  - Validates single `SELECT`/`WITH` syntax, read-only SQLite execution, `require_non_empty`, and `check_consistency` across `k` extra billed/traced samples in `solve_task` against `agreement_threshold`.
+- **Verbalized Confidence Capture (`src/aec/harness.py`)**:
+  - `extract_sql_and_confidence` parses optional JSON `{"sql", "confidence"}` or `CONFIDENCE: <float>` outputs into `Attempt.verbalized_confidence` and `TraceRecord.verbalized_confidence` for H4 AUROC analysis.
+- **CLI Multi-Strategy Execution (`src/aec/cli.py`)**:
+  - `aec run --strategy all` (or comma-separated strategies) executes `S1`–`S8` (including `S5b`) in one command with a shared `ResponseCache`.
+
+### Acceptance & Verification
+- `uv run ruff check .`: `All checks passed!`
+- `uv run ruff format --check src tests`: `37 files already formatted`
+- `uv run mypy src`: `Success: no issues found in 32 source files`
+- `uv run pytest -v`: `19 passed` (verifies `StaticRouter` + tuning, `SqlDeployableVerifier` sentinel isolation + self-consistency, `S5b` tool-only escalation, `P4` retry + `best_of_n`, verbalized confidence extraction, and all strategies `S1`–`S8` on 50 dev tasks via a single `aec run --strategy all` command + `aec report`).
+
 
