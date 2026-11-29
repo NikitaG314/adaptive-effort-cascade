@@ -15,10 +15,10 @@ from aec.config import (
     load_levels_config,
     load_policies_config,
 )
-from aec.cost import compute_cost_usd, ensure_prices_verified
+from aec.cost import break_even_l0_pass_rate, compute_cost_usd, ensure_prices_verified
 from aec.data.custom_heldout import prepare_custom_heldout
 from aec.data.loaders import load_tasks_jsonl, prepare_bird, prepare_spider
-from aec.executor.factory import create_executor
+from aec.executor.factory import create_executor, create_executors_for_levels
 from aec.executor.mock import estimate_planned_call
 from aec.harness import (
     SYSTEM_PROMPT,
@@ -195,7 +195,6 @@ def run(
         else 0.66,
     )
 
-    providers = {lvl.provider for lvl in levels_by_id.values()}
     run_seed = seed if seed is not None else exp.seed
     resolved_run_id = run_id or f"{exp.name}-{split}"
     run_dir = results_dir / resolved_run_id
@@ -203,7 +202,9 @@ def run(
     static_cfg = pol_cfg.router.get("static")
     try:
         for strat_id in target_strategies:
-            executors = {p: create_executor(p, concurrency=exp.concurrency) for p in providers}
+            executors = create_executors_for_levels(
+                levels_by_id.values(), concurrency=exp.concurrency, factory=create_executor
+            )
             probe_logger = TraceLogger(run_dir)
             try:
                 prior_spent = probe_logger.spent_usd(resolved_run_id, strat_id)
@@ -231,27 +232,44 @@ def run(
             elif strat_cfg.verifier != "none":
                 raise ValueError(f"Unsupported verifier mode {strat_cfg.verifier!r}.")
 
-            results = asyncio.run(
-                run_strategy_split(
-                    tasks=tasks,
-                    strategy_name=strat_id,
-                    split=split,
-                    router=router,
-                    policy=policy,
-                    executors_by_provider=executors,
-                    levels_by_id=levels_by_id,
-                    driving_verifier=driving,
-                    oracle_verifier=oracle,
-                    budget=budget,
-                    run_dir=run_dir,
-                    cache=cache,
-                    run_id=resolved_run_id,
-                    seed=run_seed,
-                    concurrency=exp.concurrency,
-                    config_hash=config_hash,
-                    self_consistency_k=sc_k if driving is deployable else 1,
-                )
-            )
+            async def _exec_strategy(
+                _strat_id: str = strat_id,
+                _router: Router = router,
+                _policy: EscalationPolicy = policy,
+                _executors: dict[str, Any] = executors,
+                _driving: Verifier | None = driving,
+                _budget: StrictBudgetController = budget,
+            ) -> list[Any]:
+                try:
+                    return await run_strategy_split(
+                        tasks=tasks,
+                        strategy_name=_strat_id,
+                        split=split,
+                        router=_router,
+                        policy=_policy,
+                        executors_by_provider=_executors,
+                        levels_by_id=levels_by_id,
+                        driving_verifier=_driving,
+                        oracle_verifier=oracle,
+                        budget=_budget,
+                        run_dir=run_dir,
+                        cache=cache,
+                        run_id=resolved_run_id,
+                        seed=run_seed,
+                        concurrency=exp.concurrency,
+                        config_hash=config_hash,
+                        self_consistency_k=sc_k if _driving is deployable else 1,
+                    )
+                finally:
+                    seen: set[int] = set()
+                    for ex in _executors.values():
+                        if id(ex) not in seen:
+                            seen.add(id(ex))
+                            aclose = getattr(ex, "aclose", None)
+                            if aclose is not None:
+                                await aclose()
+
+            results = asyncio.run(_exec_strategy())
             typer.echo(f"Completed {len(results)} tasks for {strat_id} in {run_dir}.")
     finally:
         cache.close()
@@ -369,6 +387,14 @@ def estimate(
         lines.append(
             f"| {strat_id} | {len(tasks)} | {min_total / len(tasks):.6f} | {max_total:.6f} |"
         )
+    l0_id, top_id = lvl_cfg.ladder[0], lvl_cfg.ladder[-1]
+    c0_mean = sum(_level_cost(t, l0_id) for t in tasks) / len(tasks)
+    ctop_mean = sum(_level_cost(t, top_id) for t in tasks) / len(tasks)
+    be_p0 = break_even_l0_pass_rate(c0_mean, ctop_mean)
+    lines.append(
+        f"\nBreak-even L0 pass rate ({l0_id} vs {top_id}): "
+        f"p0 > {be_p0 * 100:.1f}% (c0=${c0_mean:.6f}, c_top=${ctop_mean:.6f})"
+    )
     typer.echo("\n".join(lines))
 
 

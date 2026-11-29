@@ -1,20 +1,35 @@
 from aec.models import Action, State, Task, VerifierResult
 
+_BLOCKED_MARKERS = (
+    "unable to open database",
+    "permission denied",
+    "authorization denied",
+    "access denied",
+    "missing tool",
+)
+
 
 def is_blocked_failure(task: Task, verifier_result: VerifierResult) -> bool:
-    """Return True when failure is caused by missing data/schema/tools rather than compute."""
+    """Return True when failure is caused by missing data/schema/permissions rather than compute."""
     if not task.schema_text.strip():
         return True
+    if verifier_result.detail.startswith("BLOCKED:"):
+        return True
     detail_lower = verifier_result.detail.lower()
-    return (
-        verifier_result.detail.startswith("BLOCKED:") or "unable to open database" in detail_lower
-    )
+    return any(marker in detail_lower for marker in _BLOCKED_MARKERS)
+
+
+def sanitize_verifier_detail(detail: str, *, max_len: int = 240) -> str:
+    """Strip control characters and bound verifier detail length against prompt injection."""
+    cleaned = " ".join("".join(ch if ch.isprintable() else " " for ch in detail).split())
+    return cleaned[:max_len]
 
 
 def format_feedback(output: str, verifier_result: VerifierResult) -> str:
+    safe_detail = sanitize_verifier_detail(verifier_result.detail)
     return (
         f"Previous attempt SQL:\n{output}\n"
-        f"Verifier failure ({verifier_result.signal}): {verifier_result.detail}"
+        f"Verifier failure ({verifier_result.signal}): {safe_detail}"
     )
 
 

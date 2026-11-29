@@ -56,6 +56,16 @@ def extract_sql_and_confidence(raw_output: str) -> tuple[str, float | None]:
     return raw_output, None
 
 
+def _apply_sql_and_confidence(attempt: Attempt) -> Attempt:
+    extracted_sql, parsed_conf = extract_sql_and_confidence(attempt.output)
+    updates: dict[str, Any] = {}
+    if extracted_sql != attempt.output:
+        updates["output"] = extracted_sql
+    if parsed_conf is not None and attempt.verbalized_confidence is None:
+        updates["verbalized_confidence"] = parsed_conf
+    return attempt.model_copy(update=updates) if updates else attempt
+
+
 def build_task_prompt(task: Task) -> str:
     return f"Database: {task.db_id}\nSchema:\n{task.schema_text}\n\nQuestion:\n{task.question}"
 
@@ -141,7 +151,7 @@ async def solve_task(
     step = 0
     while True:
         level = levels_by_id[level_id]
-        executor = executors_by_provider[level.provider]
+        executor = executors_by_provider.get(level.id) or executors_by_provider[level.provider]
         context = Context(
             system_prompt=SYSTEM_PROMPT,
             task_prompt=build_task_prompt(task),
@@ -256,22 +266,18 @@ async def solve_task(
             if cache is not None:
                 cache.put(cache_key, attempt)
 
-        extracted_sql, parsed_conf = extract_sql_and_confidence(attempt.output)
-        if parsed_conf is not None and attempt.verbalized_confidence is None:
-            attempt = attempt.model_copy(
-                update={"output": extracted_sql, "verbalized_confidence": parsed_conf}
-            )
-        elif extracted_sql != attempt.output:
-            attempt = attempt.model_copy(update={"output": extracted_sql})
+        attempt = _apply_sql_and_confidence(attempt)
 
         attempts.append(attempt)
         spent_usd += attempt.cost_usd
         total_latency_ms += attempt.latency_ms
 
+        t_ver = time.monotonic()
         if driving_verifier is not None:
             v_res = driving_verifier.check(task, attempt.output)
         else:
             v_res = VerifierResult(passed=True, signal="ok", detail="no_verifier")
+        ver_lat_ms = int((time.monotonic() - t_ver) * 1000)
 
         # Self-consistency: run up to K-1 extra billed/traced samples, logging each step once.
         sc_ran = False
@@ -325,6 +331,7 @@ async def solve_task(
                         cache_write=last_sc_att.usage.cache_write,
                         cost_usd=last_sc_att.cost_usd,
                         latency_ms=last_sc_att.latency_ms,
+                        verifier_latency_ms=ver_lat_ms,
                         verifier_passed=True,
                         verifier_signal="ok",
                         verifier_detail=last_sc_detail,
@@ -350,13 +357,7 @@ async def solve_task(
                     budget.record(sc_att.cost_usd)
                     if cache is not None:
                         cache.put(sc_key, sc_att)
-                sc_sql, sc_conf = extract_sql_and_confidence(sc_att.output)
-                if sc_conf is not None and sc_att.verbalized_confidence is None:
-                    sc_att = sc_att.model_copy(
-                        update={"output": sc_sql, "verbalized_confidence": sc_conf}
-                    )
-                else:
-                    sc_att = sc_att.model_copy(update={"output": sc_sql})
+                sc_att = _apply_sql_and_confidence(sc_att)
                 attempts.append(sc_att)
                 spent_usd += sc_att.cost_usd
                 total_latency_ms += sc_att.latency_ms
@@ -365,7 +366,9 @@ async def solve_task(
                 last_sc_hit = sc_hit
                 last_sc_detail = "self_consistency_sample"
                 verifier_results.append(v_res)
+            t_ver_sc = time.monotonic()
             v_res, chosen_sql = driving_verifier.check_consistency(task, sc_outputs)
+            ver_lat_ms = int((time.monotonic() - t_ver_sc) * 1000)
             attempt = last_sc_att.model_copy(update={"output": chosen_sql})
             cache_hit = last_sc_hit
 
@@ -394,15 +397,6 @@ async def solve_task(
             action_reason = "best_of_n_sample"
             next_level_id = level_id
             next_feedback = feedback
-        elif driving_verifier is None:
-            pending_best_of_n = 0
-            act = policy.next(next_state)
-            action_kind = act.kind
-            action_reason = act.reason
-            next_level_id = act.level_id
-            next_feedback = act.feedback
-            if act.kind == "stop":
-                final_status = "blocked" if act.reason == "blocked" else "passed"
         else:
             pending_best_of_n = 0
             act = policy.next(next_state)
@@ -411,7 +405,8 @@ async def solve_task(
             next_level_id = act.level_id
             next_feedback = act.feedback
             if act.kind == "stop":
-                final_status = "blocked" if act.reason == "blocked" else "failed"
+                stop_status: FinalStatus = "passed" if driving_verifier is None else "failed"
+                final_status = "blocked" if act.reason == "blocked" else stop_status
 
         oracle_ok_final: bool | None = None
         if final_status is not None and oracle_verifier is not None:
@@ -437,6 +432,7 @@ async def solve_task(
                 cache_write=attempt.usage.cache_write,
                 cost_usd=attempt.cost_usd,
                 latency_ms=attempt.latency_ms,
+                verifier_latency_ms=ver_lat_ms,
                 verifier_passed=v_res.passed,
                 verifier_signal=v_res.signal,
                 verifier_detail=v_res.detail,

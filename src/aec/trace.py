@@ -22,6 +22,8 @@ class TraceRecord(BaseModel):
     cache_write: int
     cost_usd: float
     latency_ms: int
+    verifier_cost_usd: float = 0.0
+    verifier_latency_ms: int = 0
     verifier_passed: bool
     verifier_signal: str
     verifier_detail: str
@@ -53,6 +55,8 @@ CREATE TABLE IF NOT EXISTS attempts (
     cache_write INTEGER NOT NULL,
     cost_usd REAL NOT NULL,
     latency_ms INTEGER NOT NULL,
+    verifier_cost_usd REAL NOT NULL DEFAULT 0.0,
+    verifier_latency_ms INTEGER NOT NULL DEFAULT 0,
     verifier_passed INTEGER NOT NULL,
     verifier_signal TEXT NOT NULL,
     verifier_detail TEXT NOT NULL,
@@ -78,6 +82,15 @@ class TraceLogger:
         self._jsonl_path = run_dir / "traces.jsonl"
         self._conn = sqlite3.connect(run_dir / "traces.db")
         self._conn.execute(_SCHEMA_SQL)
+        cols = {str(r[1]) for r in self._conn.execute("PRAGMA table_info(attempts)").fetchall()}
+        if "verifier_cost_usd" not in cols:
+            self._conn.execute(
+                "ALTER TABLE attempts ADD COLUMN verifier_cost_usd REAL NOT NULL DEFAULT 0.0"
+            )
+        if "verifier_latency_ms" not in cols:
+            self._conn.execute(
+                "ALTER TABLE attempts ADD COLUMN verifier_latency_ms INTEGER NOT NULL DEFAULT 0"
+            )
         self._conn.commit()
 
     def log(self, record: TraceRecord) -> None:
@@ -86,8 +99,16 @@ class TraceLogger:
 
         self._conn.execute(
             """
-            INSERT OR REPLACE INTO attempts VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            INSERT OR REPLACE INTO attempts (
+                run_id, task_id, strategy, seed, step, level_id, model, request_params_hash,
+                tokens_in, tokens_out, tokens_thinking, cache_read, cache_write, cost_usd,
+                latency_ms, verifier_cost_usd, verifier_latency_ms, verifier_passed,
+                verifier_signal, verifier_detail, action, escalation_reason,
+                verbalized_confidence, final_status, oracle_correct, cache_hit,
+                config_hash, git_commit, price_as_of
+            ) VALUES (
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )
             """,
             (
@@ -106,6 +127,8 @@ class TraceLogger:
                 record.cache_write,
                 record.cost_usd,
                 record.latency_ms,
+                record.verifier_cost_usd,
+                record.verifier_latency_ms,
                 int(record.verifier_passed),
                 record.verifier_signal,
                 record.verifier_detail,
@@ -171,7 +194,14 @@ class TraceLogger:
         self._conn.commit()
         row = self._conn.execute(
             """
-            SELECT * FROM attempts
+            SELECT
+                run_id, task_id, strategy, seed, step, level_id, model, request_params_hash,
+                tokens_in, tokens_out, tokens_thinking, cache_read, cache_write, cost_usd,
+                latency_ms, verifier_cost_usd, verifier_latency_ms, verifier_passed,
+                verifier_signal, verifier_detail, action, escalation_reason,
+                verbalized_confidence, final_status, oracle_correct, cache_hit,
+                config_hash, git_commit, price_as_of
+            FROM attempts
             WHERE run_id = ? AND task_id = ? AND strategy = ? AND step = ?
             """,
             (run_id, task_id, strategy, step),
@@ -193,18 +223,20 @@ class TraceLogger:
                 cache_write=int(row[12]),
                 cost_usd=float(row[13]),
                 latency_ms=int(row[14]),
-                verifier_passed=bool(row[15]),
-                verifier_signal=str(row[16]),
-                verifier_detail=str(row[17]),
-                action=str(row[18]),
-                escalation_reason=None if row[19] is None else str(row[19]),
-                verbalized_confidence=None if row[20] is None else float(row[20]),
-                final_status=None if row[21] is None else str(row[21]),
-                oracle_correct=None if row[22] is None else bool(row[22]),
-                cache_hit=bool(row[23]),
-                config_hash=str(row[24]),
-                git_commit=str(row[25]),
-                price_as_of=str(row[26]),
+                verifier_cost_usd=float(row[15]),
+                verifier_latency_ms=int(row[16]),
+                verifier_passed=bool(row[17]),
+                verifier_signal=str(row[18]),
+                verifier_detail=str(row[19]),
+                action=str(row[20]),
+                escalation_reason=None if row[21] is None else str(row[21]),
+                verbalized_confidence=None if row[22] is None else float(row[22]),
+                final_status=None if row[23] is None else str(row[23]),
+                oracle_correct=None if row[24] is None else bool(row[24]),
+                cache_hit=bool(row[25]),
+                config_hash=str(row[26]),
+                git_commit=str(row[27]),
+                price_as_of=str(row[28]),
             )
             with self._jsonl_path.open("a", encoding="utf-8") as f:
                 f.write(rec.model_dump_json() + "\n")

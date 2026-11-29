@@ -7,6 +7,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+from aec.cost import break_even_l0_pass_rate
 from aec.models import Task
 from aec.stats import (
     bootstrap_ci,
@@ -16,6 +17,7 @@ from aec.stats import (
     non_inferiority_test,
     paired_bootstrap_cost_reduction,
     paired_bootstrap_diff,
+    required_paired_sample_size,
     spearman_correlation,
 )
 
@@ -38,7 +40,8 @@ WITH task_rollup AS (
             CASE WHEN final_status IS NOT NULL THEN COALESCE(oracle_correct, 0) ELSE 0 END
         ) AS correct,
         MAX(CASE WHEN final_status IS NOT NULL THEN level_id ELSE '' END) AS final_level,
-        MAX(CASE WHEN step = 0 THEN verifier_passed ELSE 0 END) AS step0_passed
+        MAX(CASE WHEN step = 0 THEN verifier_passed ELSE 0 END) AS step0_passed,
+        MAX(CASE WHEN final_status IS NOT NULL THEN verifier_passed ELSE 0 END) AS final_ver_passed
     FROM attempts
     GROUP BY strategy, task_id
 )
@@ -52,7 +55,8 @@ SELECT
     wasted_cost,
     correct,
     final_level,
-    step0_passed
+    step0_passed,
+    final_ver_passed
 FROM task_rollup
 ORDER BY strategy, task_id;
 """
@@ -79,7 +83,7 @@ def _fmt_ci(est: float, lo: float, hi: float, *, scale: float = 1.0, decimals: i
     return f"{est * scale:.{decimals}f} [{lo * scale:.{decimals}f}, {hi * scale:.{decimals}f}]"
 
 
-TaskRow = tuple[str, float, float, int, int, float, int, str, int]
+TaskRow = tuple[str, float, float, int, int, float, int, str, int, int]
 
 
 def _build_hypotheses_section(
@@ -128,9 +132,18 @@ def _build_hypotheses_section(
                 if red is not None
                 else "cost_red=N/A"
             )
+            disc_count = sum(1 for a, b in zip(s4_acc, s2_acc, strict=True) if a != b)
+            disc_rate = disc_count / len(shared)
+            n_req = required_paired_sample_size(disc_rate, margin=margin)
+            be_note = ""
+            if "S1" in by_map:
+                s1_mean = sum(r[1] for r in by_map["S1"].values()) / max(1, len(by_map["S1"]))
+                s2_mean = sum(s2_cost) / max(1, len(s2_cost))
+                be_note = f", break_even_p0={break_even_l0_pass_rate(s1_mean, s2_mean) * 100:.1f}%"
             verdict_rows.append(
                 f"| H1 (S4 vs S2) | `d={ni.diff * 100:+.1f} pp` "
-                f"(95% lower `{ni.ci_low_one_sided * 100:+.1f} pp`), {red_str} | **{h1_v}** |"
+                f"(95% lower `{ni.ci_low_one_sided * 100:+.1f} pp`), {red_str}, "
+                f"`disc={disc_rate * 100:.1f}%` (`n_req={n_req}`){be_note} | **{h1_v}** |"
             )
 
     # Exploratory H2 (S4 vs S7) and H3 (S5b vs S3) with Holm-Bonferroni correction
@@ -249,7 +262,7 @@ def generate_report(
         raise ValueError(f"No trace rows found in {db_path}")
 
     by_strat: dict[str, list[TaskRow]] = defaultdict(list)
-    for strat, tid, cost, lat, n_att, n_esc, wasted, corr, flvl, s0_ok in rows:
+    for strat, tid, cost, lat, n_att, n_esc, wasted, corr, flvl, s0_ok, f_vpass in rows:
         by_strat[str(strat)].append(
             (
                 str(tid),
@@ -261,6 +274,7 @@ def generate_report(
                 int(corr),
                 str(flvl),
                 int(s0_ok),
+                int(f_vpass),
             )
         )
     conf_rows = [(float(r[0]), int(r[1])) for r in raw_conf]
@@ -278,8 +292,8 @@ def generate_report(
     ext_lines = [
         "\n## Extended Latency, Tail Cost & Escalation Precision/Recall\n",
         "| Strategy | p95 Cost ($) | p50 Latency (ms) | p99 Latency (ms) | "
-        "Esc. Precision (%) | Esc. Recall (%) |",
-        "|---|---:|---:|---:|---:|---:|",
+        "Esc. Precision (%) | Esc. Recall (%) | False-Pass (%) |",
+        "|---|---:|---:|---:|---:|---:|---:|",
     ]
     pareto_pts: list[tuple[str, float, float]] = []
     for strat in sorted(by_strat):
@@ -314,6 +328,9 @@ def generate_report(
                 fn += 1
         prec_str = f"{100.0 * tp / (tp + fp):.1f}%" if (tp + fp) > 0 else "N/A"
         rec_str = f"{100.0 * tp / (tp + fn):.1f}%" if (tp + fn) > 0 else "N/A"
+        v_passes = sum(1 for it in items if it[9] == 1)
+        v_false_passes = sum(1 for it in items if it[9] == 1 and it[6] == 0)
+        fp_rate_str = f"{100.0 * v_false_passes / v_passes:.1f}%" if v_passes > 0 else "N/A"
 
         pareto_pts.append((strat, cost_ci.estimate, acc_ci.estimate * 100.0))
         lines.append(
@@ -326,7 +343,7 @@ def generate_report(
         )
         ext_lines.append(
             f"| {strat} | {p95_cost.estimate:.6f} | {p50_lat.estimate:.1f} | "
-            f"{p99_lat.estimate:.1f} | {prec_str} | {rec_str} |"
+            f"{p99_lat.estimate:.1f} | {prec_str} | {rec_str} | {fp_rate_str} |"
         )
     sections.append("\n".join(lines))
     sections.append("\n".join(ext_lines))

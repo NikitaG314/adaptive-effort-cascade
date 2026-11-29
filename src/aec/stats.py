@@ -266,3 +266,22 @@ def compute_auroc(
     rank_sum_pos = float(np.sum(ranks[y == 1]))
     u_stat = rank_sum_pos - (n_pos * (n_pos + 1)) / 2.0
     return u_stat / (n_pos * n_neg)
+
+
+def required_paired_sample_size(
+    disc_rate: float,
+    margin: float = 0.02,
+    *,
+    alpha: float = 0.05,
+    power: float = 0.80,
+) -> int:
+    """Required paired sample size n ≈ disc * (z_alpha + z_beta)^2 / margin^2."""
+    if margin <= 0.0:
+        raise ValueError("margin must be positive.")
+    if not 0.0 <= disc_rate <= 1.0:
+        raise ValueError("disc_rate must be in [0, 1].")
+    if disc_rate == 0.0:
+        return 0
+    z_alpha = float(scipy_stats.norm.ppf(1.0 - alpha))
+    z_beta = float(scipy_stats.norm.ppf(power))
+    return int(math.ceil(disc_rate * ((z_alpha + z_beta) ** 2) / (margin**2)))

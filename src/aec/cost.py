@@ -36,3 +36,10 @@ def compute_cost_usd(
         + usage.cache_write * p_cache_write
         + out_tokens * p_out
     ) / 1_000_000.0
+
+
+def break_even_l0_pass_rate(c0: float, c_top: float, verifier_cost: float = 0.0) -> float:
+    """Minimum L0 pass rate p0 > (c0 + v) / c_top required for a 2-tier cascade to save cost."""
+    if c_top <= 0.0:
+        return 1.0
+    return (c0 + verifier_cost) / c_top
