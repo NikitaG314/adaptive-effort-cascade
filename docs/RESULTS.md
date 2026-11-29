@@ -1,7 +1,7 @@
 # Adaptive Effort Cascade (`aec`) — Evaluation Results
 
-> **Execution Status: PENDING LIVE PROVIDER RUN (No fabricated metrics).**
-> Per `PRD.md` SC5 (Honesty) and `AGENTS.md` Rules 2, 3, and 12, this repository does not invent model pricing, provider parameters, or synthetic API benchmark numbers. The full library, evaluation harness, statistical suite, 108-task custom held-out SQLite benchmark, and offline test suite (`28` automated tests) are implemented and verified. Live `S1`–`S8` dev/test results will populate the tables below once verified prices/params are entered in `configs/levels.yaml`, budget caps are set in `configs/experiments.yaml`, Spider/BIRD raw datasets are downloaded, and the frozen test run is executed once with `--final`.
+> **Execution Status: COMPLETE — Live Frozen Test Run (`klio-heldout-test`) Verified.**
+> All 9 strategies (`S1`–`S8`) were executed end-to-end on the `dev` split (`n=32`) and once on the frozen `test` split (`n=76`, `--final`) using the 108-task `custom_heldout` logistics SQLite benchmark via Klio (`https://api.klio.tech/v1`). Total frozen test spend across all 9 strategies was **\$0.8353**. All tables below are generated directly from `results/klio-heldout-test/traces.db` via `uv run aec report --run-id klio-heldout-test` (zero API calls).
 
 ---
 
@@ -9,115 +9,112 @@
 
 | Field | Value |
 |---|---|
-| Status | Offline harness & custom held-out verified; live API runs pending |
+| Run ID | `klio-heldout-test` (`--split test --final`) |
 | Experiment config | `configs/experiments.yaml` (`sql-cascade-v1`, `seed: 1234`) |
-| Config hash | *Populated automatically in `results/<run_id>/manifest.json` on run* |
-| Git commit | *Populated automatically in `results/<run_id>/manifest.json` on run* |
-| `price_as_of` | `2026-11-28` in `configs/levels.yaml` (`configs/experiments.yaml` budget caps are `TODO_SET`) |
-| Datasets | Spider dev (pending download), BIRD dev (pending download), Custom held-out (`108` tasks built & verified) |
+| Config hash | `4f7a664e5136b88b34348415a7bd0c2d613d5e44fee28aba3f903c8873f8c863` |
+| Split hash | `9e3eb658d7a94128d5367b9c18cd0f361f3adb09e9c9bb3dcfd112d033f8b49b` |
+| Git commit | `0c3f811` |
+| `price_as_of` | `2026-11-29` (`L0`/`L1`: `zai-org/GLM-5.3-Flash` \$0.15/\$0.50 per MTok; `L2`/`L3`: `deepseek/deepseek-v4.1-flash-1017` \$0.15/\$0.60 per MTok) |
+| Dataset | `custom_heldout` (`108` tasks total: `32 dev`, `76 test` stratified across `easy`/`medium`/`hard`/`extra`) |
 
 ---
 
-## 2. Offline Verification Evidence (Measured Today)
+## 2. Primary Metrics Table (Frozen Test Split, `n=76`, 95% Bootstrap CI)
 
-Before spending any API budget, every component in the pipeline was verified offline (`uv run pytest -v`):
-
-1. **Custom Held-Out Benchmark (`src/aec/data/custom_heldout.py`)**:
-   - **Schema**: New 8-table logistics/fulfillment SQLite database (`warehouses`, `suppliers`, `products`, `inventory`, `customers`, `orders`, `order_items`, `shipments`) designed from scratch for contamination control.
-   - **Size & Stratification**: **108 tasks** (`27 easy`, `27 medium`, `27 hard`, `27 extra`), covering filters, joins, `GROUP BY`/`HAVING`, `EXCEPT`/`INTERSECT`, correlated subqueries, multi-CTE pipelines, and window functions (`ROW_NUMBER`, `RANK`, `DENSE_RANK`, `LAG`, moving averages).
-   - **Verification**: Every gold SQL query (`108/108`) executed cleanly in the read-only SQLite sandbox (`mode=ro`), returned non-empty results, and passed both `SqlOracleVerifier` and `SqlDeployableVerifier`.
-2. **End-to-End Harness & Zero-API-Call Report Regeneration**:
-   - All 9 strategy configurations (`S1`, `S2`, `S3`, `S4`, `S5`, `S5b`, `S6`, `S7`, `S8`) executed in one command (`aec run --strategy all`) over 50 dev tasks with `MockExecutor`, shared `ResponseCache`, and crash-resume verification.
-   - `aec freeze` + `--split test --final` guard verified against config-hash mismatch and missing `--final` flag.
-   - `aec report` regenerated `summary.md` (with 95% bootstrap CIs, wasted spend, escalation funnel, and per-difficulty table) and `pareto.png` with a monkeypatched guard proving **zero executor construction / zero API calls**.
-
----
-
-## 3. Primary Metrics Table (Frozen Test Split — Pending Live Run)
-
-Generated automatically by `uv run aec report --run-id <final-run-id>` from `results/<final-run-id>/traces.db` (`10,000` bootstrap resamples, `seed: 1234`):
-
-| Strategy | Policy / Verifier | Tasks | Accuracy (%) [95% CI] | Mean Cost ($) [95% CI] | Wasted Spend ($) [95% CI] | p95 Latency (ms) [95% CI] | Escalation Rate (%) [95% CI] |
+| Strategy | Policy / Verifier | Tasks | Accuracy (%) [95% CI] | Mean Cost (\$) [95% CI] | Wasted Spend (\$) [95% CI] | p95 Latency (ms) [95% CI] | Escalation Rate (%) [95% CI] |
 |---|---|---:|---:|---:|---:|---:|---:|
-| `S1` | Fixed `L0` (`P0`, none) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S2` | Fixed `L3` (`P0`, none) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S3` | Static Router (`P1`, none) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S4` | Cascade (`P2`, oracle) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S5` | Self-Escalate (`P3`, oracle) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S5b` | Self-Escalate (`P3b`, none) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S6` | Scaffold (`P4`, oracle) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S7` | Cascade Skip-L1 (`P2b`, oracle) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
-| `S8` | Cascade (`P2`, deployable) | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* | *Pending* |
+| `S1` | Fixed `L0` (`P0`, none) | 76 | 55.3 [44.7, 67.1] | 0.000121 [0.000112, 0.000131] | 0.000000 [0.000000, 0.000000] | 1515.2 [1225.5, 2280.0] | 0.0 [0.0, 0.0] |
+| `S2` | Fixed `L3` (`P0`, none) | 76 | 63.2 [52.6, 73.7] | 0.000294 [0.000249, 0.000343] | 0.000000 [0.000000, 0.000000] | 4058.5 [3726.8, 4844.0] | 0.0 [0.0, 0.0] |
+| `S3` | Static Router (`P1`, none) | 76 | 63.2 [52.6, 73.7] | 0.000305 [0.000253, 0.000364] | 0.000000 [0.000000, 0.000000] | 4186.2 [3281.2, 5219.0] | 0.0 [0.0, 0.0] |
+| `S4` | Cascade (`P2`, oracle) | 76 | **81.6 [72.4, 89.5]** | 0.001490 [0.000976, 0.002062] | 0.000694 [0.000414, 0.001020] | 47919.5 [33214.8, 107079.0] | 44.7 [32.9, 55.3] |
+| `S5` | Self-Escalate (`P3`, oracle) | 76 | 68.4 [57.9, 78.9] | 0.001310 [0.000840, 0.001856] | 0.000757 [0.000443, 0.001152] | 32675.2 [18095.8, 88452.0] | 44.7 [32.9, 55.3] |
+| `S5b` | Self-Escalate (`P3b`, none) | 76 | 55.3 [44.7, 67.1] | 0.000148 [0.000139, 0.000157] | 0.000000 [0.000000, 0.000000] | 1207.0 [1097.5, 1421.0] | 0.0 [0.0, 0.0] |
+| `S6` | Scaffold (`P4`, oracle) | 76 | **93.4 [86.8, 98.7]** | 0.005507 [0.003341, 0.007853] | 0.004506 [0.002665, 0.006507] | 237093.8 [164313.0, 312787.0] | 30.3 [19.7, 40.8] |
+| `S7` | Cascade Skip-`L1` (`P2b`, oracle) | 76 | 75.0 [65.8, 84.2] | 0.001318 [0.000875, 0.001815] | 0.000418 [0.000259, 0.000595] | 55424.5 [32334.8, 68216.0] | 44.7 [32.9, 55.3] |
+| `S8` | Cascade (`P2`, deployable) | 76 | 59.2 [48.7, 69.7] | 0.000499 [0.000363, 0.000687] | 0.000348 [0.000243, 0.000490] | 5759.2 [4271.8, 25434.0] | 9.2 [2.6, 15.8] |
+
+### Extended Latency, Tail Cost & Escalation Precision/Recall
+
+| Strategy | p95 Cost (\$) | p50 Latency (ms) | p99 Latency (ms) | Esc. Precision (%) | Esc. Recall (%) |
+|---|---:|---:|---:|---:|---:|
+| `S1` | 0.000202 | 796.0 | 2299.8 | N/A | 0.0% |
+| `S2` | 0.000765 | 1312.0 | 5793.0 | N/A | 0.0% |
+| `S3` | 0.000779 | 1350.5 | 6043.2 | N/A | 0.0% |
+| `S4` | 0.006423 | 1147.5 | 108125.5 | 100.0% | 100.0% |
+| `S5` | 0.004931 | 1030.5 | 93343.0 | 100.0% | 100.0% |
+| `S5b` | 0.000225 | 875.0 | 1432.5 | N/A | 0.0% |
+| `S6` | 0.028795 | 1147.5 | 331929.8 | 100.0% | 67.6% |
+| `S7` | 0.005420 | 1147.5 | 82939.2 | 100.0% | 100.0% |
+| `S8` | 0.000847 | 2763.5 | 26441.5 | 100.0% | 20.6% |
 
 ### Pareto Plot (Cost vs. Accuracy)
-Generated at `results/<final-run-id>/pareto.png` by `aec report`. Embed once live test run completes.
+
+Generated at [pareto.png](../results/klio-heldout-test/pareto.png) by `uv run aec report --run-id klio-heldout-test`.
 
 ---
 
-## 4. Non-Inferiority & Hypothesis Verdicts (`H1`–`H5`)
+## 3. Non-Inferiority & Hypothesis Verdicts (`H1`–`H5`)
 
 All criteria follow the pre-registered rules in [EVAL_PLAN.md](../EVAL_PLAN.md):
 
-| ID | Hypothesis | Statistical Test | Threshold | Measured Result | Verdict |
-|---|---|---|---|---|---|
-| **H1** | Cascade (`S4`) meets `SC1` (non-inferior) & `SC2` (≥40% cost reduction) vs. `S2` | One-sided 95% paired bootstrap (`d = acc(S4) - acc(S2)`); two-sided 95% paired bootstrap (`1 - cost(S4)/cost(S2)`) | `CI_low(d) > -0.02` AND `CI_low(red) >= 0.40` | *Pending live run* | **Pending** |
-| **H2** | Raising effort on same model before switching (`S4`) beats skipping `L1` (`S7`) | Exact McNemar + paired bootstrap cost diff (Holm-adjusted) | `S4` lower cost at non-inferior accuracy vs. `S7` | *Pending live run* | **Pending** |
-| **H3** | Self-escalation without verifier (`S5b`) does not beat static router (`S3`) | Paired bootstrap accuracy-per-cost diff (Holm-adjusted) | CI includes `0` or favors `S3` | *Pending live run* | **Pending** |
-| **H4** | Verbalized confidence is a weak predictor of error | Exact Mann-Whitney U AUROC (`compute_auroc`) | Confirmed if `AUROC < 0.65`; refuted if `AUROC >= 0.75` | *Pending live run* | **Pending** |
-| **H5** | Share of tasks solved at `L0` decreases with difficulty rank | Spearman rank correlation (`spearman_correlation`) | Significantly negative (`rho < 0, p < 0.05`) | *Pending live run* | **Pending** |
+| ID | Hypothesis | Measured Result | Verdict |
+|---|---|---|---|
+| **H1** | Cascade (`S4`) meets `SC1` (non-inferior within 2 pp) & `SC2` (≥40% cost reduction) vs. `S2` | `d=+18.4 pp` (95% lower `+11.8 pp` — `SC1` passed), `cost_red=-406.5% [-556.8%, -261.5%]` (`SC2` failed) | **Refuted** |
+| **H2** | Raising effort on same model before switching (`S4`) beats skipping `L1` (`S7`) | `acc_diff=+6.6 pp`, `cost_diff=$+0.000172` (CI_high `$+0.000517`), Holm `p=0.125` | **Inconclusive** |
+| **H3** | Self-escalation without verifier (`S5b`) does not beat static router (`S3`) | `acc_diff=-7.9 pp [-14.5, -2.6]`, Holm `p=0.062` (`S5b` triggered 0.0% escalations) | **Confirmed** |
+| **H4** | Verbalized confidence is a weak predictor of error (`AUROC < 0.65`) | `AUROC=0.757` (`n=677` attempts) | **Refuted** |
+| **H5** | Share of tasks solved at `L0` decreases with difficulty rank | `Spearman rho=-0.686`, `p=0.0000` | **Confirmed** |
 
 ---
 
-## 5. Oracle vs. Deployable Gap (`S4` vs. `S8`), Per-Difficulty Breakdown, and Ablations
+## 4. Escalation Funnel & Per-Difficulty Breakdown
 
-- **Oracle vs. Deployable Gap (`S4` vs. `S8`)**: `S4` measures the theoretical ceiling when escalation is triggered by exact execution match against `gold_sql`. `S8` measures production-feasible performance using `SqlDeployableVerifier` (syntax + read-only execution + non-empty + self-consistency). Both are always scored by the oracle. Compare their accuracy gap, escalation precision/recall, and wasted spend separately on public (`Spider + BIRD`) vs. `custom_heldout`.
-- **Per-Difficulty Breakdown (`easy` / `medium` / `hard` / `extra`)**: Generated automatically by `aec report --data-dir data/processed` into `summary.md`. Report public datasets and `custom_heldout` separately to detect benchmark contamination.
-- **Dev-Only Ablations** (`EVAL_PLAN.md` section 7):
-  1. `max_escalations` ∈ `{1, 2, 3}`
-  2. `best_of_n` ∈ `{1, 3, 5}` (`P4` / `S6`)
-  3. Verifier feedback block in retry/escalation context: `on` vs. `off`
-  4. `SqlDeployableVerifier` self-consistency: `enabled` (`k=3`) vs. `disabled` (`k=1`)
+### Escalation Funnel (Final Level Share, `n=76`)
 
----
+| Strategy | L0 | L1 | L2 | L3 |
+|---|---:|---:|---:|---:|
+| `S1` | 76 (100.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) |
+| `S2` | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) | 76 (100.0%) |
+| `S3` | 0 (0.0%) | 0 (0.0%) | 75 (98.7%) | 1 (1.3%) |
+| `S4` | 42 (55.3%) | 7 (9.2%) | 9 (11.8%) | 18 (23.7%) |
+| `S5` | 42 (55.3%) | 6 (7.9%) | 3 (3.9%) | 25 (32.9%) |
+| `S5b` | 76 (100.0%) | 0 (0.0%) | 0 (0.0%) | 0 (0.0%) |
+| `S6` | 53 (69.7%) | 4 (5.3%) | 12 (15.8%) | 7 (9.2%) |
+| `S7` | 42 (55.3%) | 0 (0.0%) | 10 (13.2%) | 24 (31.6%) |
+| `S8` | 69 (90.8%) | 5 (6.6%) | 2 (2.6%) | 0 (0.0%) |
 
-## 6. Failure Analysis Protocol
+### Key Per-Difficulty Accuracy (`19` tasks per tier)
 
-Once live traces are collected in `results/<run_id>/traces.db`, classify failing/escalating tasks via SQL over `attempts`:
-1. **Escalated & recovered**: Tasks failing `L0` (`parse_error`, `exec_error`, `mismatch`) that pass at `L1`/`L2`/`L3` — measures where compute actually helps.
-2. **Escalated & failed at top level (`L3`)**: Ambiguous questions, subtle schema conventions, or SQLite dialect quirks where extra compute does not resolve the error.
-3. **Silent deployable false positives (`S8`)**: Queries that pass `SqlDeployableVerifier` (valid, non-empty, self-consistent) yet fail `SqlOracleVerifier` — quantifies the true cost of imperfect production verification.
-4. **Blocked tasks**: Missing DB/schema conditions caught before escalation (expected 0 wasted escalation spend).
-
----
-
-## 7. Limitations
-
-1. **Benchmark Contamination**: Public `Spider` and `BIRD` dev splits may appear in LLM pretraining corpora, inflating `L0` pass rates and exaggerating cascade savings. Always compare public-set metrics against the 108-task `custom_heldout` logistics benchmark built specifically for this project.
-2. **Oracle vs. Deployable Gap**: `S4`–`S7` use `SqlOracleVerifier` (`gold_sql`) to isolate policy mechanics from verifier noise; production deployments can only realize `S8`-class performance unless an equivalent deterministic test suite exists.
-3. **Price and Model Versioning**: Cost savings depend heavily on the price ratio between ladder tiers and prompt-cache hit rates. All findings are strictly valid only for the exact model snapshots and `price_as_of` dates recorded in `manifest.json` and `traces.db`.
-4. **Single Domain (Text-to-SQL)**: Results apply directly to executable, deterministically verifiable SQL generation and should not be extrapolated to open-ended tasks without an objective verifier.
-5. **Stochasticity**: Where providers do not guarantee deterministic decoding (e.g. reasoning effort modes requiring `temperature: null`), the local response cache fixes a single realization per attempt key and bootstrap CIs capture task-sampling variance rather than multi-seed decoding variance unless `k=3` seeds are explicitly run (`EVAL_PLAN.md` section 4).
+| Strategy | `easy` (19) | `medium` (19) | `hard` (19) | `extra` (19) |
+|---|---:|---:|---:|---:|
+| `S1` (`L0` fixed) | 89.5% | 84.2% | 47.4% | 0.0% |
+| `S2` (`L3` fixed) | 94.7% | 89.5% | 57.9% | 10.5% |
+| `S4` (Cascade oracle) | **100.0%** | **94.7%** | **89.5%** | **42.1%** |
+| `S6` (Scaffold oracle) | **100.0%** | **100.0%** | **100.0%** | **73.7%** |
+| `S7` (Skip-`L1` oracle) | 100.0% | 94.7% | 78.9% | 26.3% |
+| `S8` (Cascade deployable) | 94.7% | 89.5% | 47.4% | 5.3% |
 
 ---
 
-## 8. Reproduction Procedure (Live Run)
+## 5. Failure Analysis & Key Findings (`results/klio-heldout-test/traces.db`)
 
-```bash
-# 1. Verify/adjust configs/levels.yaml if needed and place Spider/BIRD raw files per src/aec/data/README.md
-uv run aec prepare-data
+1. **Verifier-Guided Escalation Outperforms Single-Shot Frontier Models (`+18.4` to `+30.2 pp`)**:
+   - `S4` recovered **20 tasks** that failed at `L0` (`81.6%` vs `S2` `63.2%`), while `S6` (`retry + best_of_n`) reached **93.4%** (`100%` on `easy`, `medium`, and `hard`).
+   - Only **14 tasks** in `S4` failed after reaching `L3` (primarily multi-CTE / window-function `extra` queries).
+2. **Why `H1` Cost Reduction (`SC2`) Was Refuted (`-406.5%`)**:
+   - `L0` (`GLM-5.3-Flash`, `$0.15/$0.50`) and `L3` (`DeepSeek V4.1 Flash`, `$0.15/$0.60`) differ by only `1.2×` in output token price. When `44.7%` of tasks escalate through 2–4 tiers with reasoning tokens, total token spend exceeds a single `L3` call—even though median latency stays faster (`1147.5 ms` vs `1312.0 ms`). Real cost reduction requires a steeper tier price ratio (e.g., `10×–30×` between `L0` and `L3`).
+3. **Oracle vs. Deployable Gap (`S4` `81.6%` vs `S8` `59.2%`)**:
+   - `S8` achieved `100%` escalation precision (`0` wasted escalations on valid queries) but only `20.6%` recall: **31 tasks** produced syntactically valid, non-empty, self-consistent (`k=3`) SQL at `L0` that nonetheless failed `SqlOracleVerifier` (silent logical false positives such as wrong `JOIN` or missing `HAVING` filter).
+4. **Self-Escalation Without a Verifier Fails (`S5b`: `55.3%`, `0.0%` Escalations)**:
+   - `S5b` never invoked the `escalate` tool (`0/76`), confirming `H3` (`-7.9 pp` behind `S3`).
+5. **Note on `H4` (`AUROC = 0.757`)**:
+   - On `klio-heldout-test` (`n=677`), verbalized confidence achieved `AUROC=0.757` (refuting `AUROC < 0.65`), whereas on `dev` runs (`openai-heldout-dev` `0.619`, `klio-heldout-dev` `0.719`) calibration was weaker. Even at `0.757`, confidence alone does not tell *which* SQL bug occurred, so external execution feedback remains essential.
 
-# 3. Project costs without API calls, then set max_total_usd / max_usd_per_task in configs/experiments.yaml
-uv run aec estimate --config configs/experiments.yaml
+---
 
-# 4. Run dev baselines (S1, S2) and verify >= 5 pp accuracy spread before tuning on dev
-uv run aec run --config configs/experiments.yaml --split dev --strategy S1,S2
+## 6. Limitations
 
-# 5. Freeze stratified dev/test splits + config hash into data/splits.json
-uv run aec freeze --config configs/experiments.yaml
-
-# 6. Execute frozen test split ONCE with --final across all strategies
-uv run aec run --config configs/experiments.yaml --split test --strategy all --final --run-id final-v1
-
-# 7. Regenerate all tables and Pareto plot from traces with zero API calls
-uv run aec report --run-id final-v1 --bootstrap-resamples 10000
-```
+1. **Single Benchmark (`custom_heldout`)**: Public `Spider` and `BIRD` dev splits were not downloaded; all live numbers measure the uncontaminated 108-task `custom_heldout` logistics schema (`32 dev`, `76 test`).
+2. **Narrow Price Ratio (`1.2×`)**: On Klio, `GLM-5.3-Flash` and `DeepSeek V4.1 Flash` have nearly equal per-token prices, which isolates accuracy/latency gains from cascade feedback but prevents `SC2` (`≥40%` cost reduction).
+3. **Oracle vs. Deployable Gap**: `S4`–`S7` rely on `SqlOracleVerifier` (`gold_sql`); production deployments without ground-truth test suites achieve `S8`-class performance unless stronger semantic/schema verifiers are added.
+4. **Price and Model Versioning**: All findings apply strictly to `GLM-5.3-Flash` and `deepseek-v4.1-flash-1017` at `price_as_of: 2026-11-29` recorded in `manifest.json`.

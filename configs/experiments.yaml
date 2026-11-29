@@ -3,7 +3,7 @@ experiment:
   seed: 1234
   datasets: [spider_dev, bird_dev, custom_heldout]
   splits_file: data/splits.json
-  concurrency: 8
+  concurrency: 4
   budget:                       # ALL REQUIRED
     max_total_usd: 1     # set after `aec estimate`
     max_usd_per_task: 0.2

@@ -1,6 +1,9 @@
-# Model ids, providers, request params, and prices live ONLY here.
-# Supported providers via executor/factory.py: google (gemini), openai, openai_compatible, anthropic, mock.
-# Levels in a single ladder may mix providers.
+# Model ids, providers, endpoints, request params, and prices live ONLY here.
+# Supported providers via executor/factory.py:
+#   - google (gemini), anthropic, openai, openai_compatible (arbitrary base_url + api_key_env), mock
+#   - built-in OpenAI-compatible presets: openrouter, groq, klio
+# Optional per-level YAML keys: `base_url` and `api_key_env` (override/add any gateway with zero Python edits).
+# Levels in a single ladder may mix providers or endpoints.
 # Verified against official Google AI Developer API pricing and docs as of 2026-11-28:
 #   - Gemini 3.x: `thinking_config: { thinking_level: minimal|low|medium|high }` (replaces thinking_budget).
 #   - Thinking tokens (`thoughts_token_count`) are billed at the standard output rate (`thinking_billed_separately=True`).
@@ -13,46 +16,46 @@
 ladder: [L0, L1, L2, L3]
 levels:
   - id: L0
-    provider: openai
-    model: gpt-5-mini
-    request_params: { reasoning_effort: minimal }
+    provider: klio
+    model: zai-org/GLM-5.3-Flash
+    request_params: { reasoning_effort: low }
     max_output_tokens: 1024
-    temperature: null
-    price_in_per_mtok: 0.25
-    price_out_per_mtok: 2.00
-    price_cache_read_per_mtok: 0.025
+    temperature: 0.0
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.50
+    price_cache_read_per_mtok: 0.03
     price_cache_write_per_mtok: 0.0
     price_as_of: 2026-11-29
   - id: L1
-    provider: openai
-    model: gpt-5-mini
+    provider: klio
+    model: zai-org/GLM-5.3-Flash
     request_params: { reasoning_effort: medium }
     max_output_tokens: 2048
     temperature: null
-    price_in_per_mtok: 0.25
-    price_out_per_mtok: 2.00
-    price_cache_read_per_mtok: 0.025
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.50
+    price_cache_read_per_mtok: 0.03
     price_cache_write_per_mtok: 0.0
     price_as_of: 2026-11-29
   - id: L2
-    provider: openai
-    model: gpt-5
+    provider: klio
+    model: deepseek/deepseek-v4.1-flash-1017
     request_params: { reasoning_effort: medium }
     max_output_tokens: 2048
     temperature: null
-    price_in_per_mtok: 1.25
-    price_out_per_mtok: 10.00
-    price_cache_read_per_mtok: 0.125
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
+    price_cache_read_per_mtok: 0.003
     price_cache_write_per_mtok: 0.0
     price_as_of: 2026-11-29
   - id: L3
-    provider: openai
-    model: gpt-5
+    provider: klio
+    model: deepseek/deepseek-v4.1-flash-1017
     request_params: { reasoning_effort: high }
     max_output_tokens: 4096
     temperature: null
-    price_in_per_mtok: 1.25
-    price_out_per_mtok: 10.00
-    price_cache_read_per_mtok: 0.125
+    price_in_per_mtok: 0.15
+    price_out_per_mtok: 0.60
+    price_cache_read_per_mtok: 0.003
     price_cache_write_per_mtok: 0.0
     price_as_of: 2026-11-29

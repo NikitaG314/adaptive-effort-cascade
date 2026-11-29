@@ -74,10 +74,10 @@ Out of scope: SaaS router, training a router model, fine-tuning, multi-agent sys
 
 ## 9. Definition of done
 
-- [ ] FR1-FR14 implemented and tested.
-- [ ] S1-S8 run end-to-end on dev, then once on test with `--final`.
-- [ ] `docs/RESULTS.md` contains: metrics table with 95% CIs, Pareto plot, non-inferiority result, H1-H5 verdicts, per-difficulty breakdown, limitations (contamination, oracle vs deployable gap, prices and model versions as of date).
-- [ ] `aec report` regenerates RESULTS tables from traces with zero API calls.
-- [ ] CI green.
-- [ ] README: result summary in first 10 lines, reproduction commands, links to DESIGN and RESULTS.
-- [ ] Skill passes its scenarios (TASKS.md M5).
+- [x] FR1-FR14 implemented and tested.
+- [x] S1-S8 run end-to-end on dev, then once on test with `--final`.
+- [x] `docs/RESULTS.md` contains: metrics table with 95% CIs, Pareto plot, non-inferiority result, H1-H5 verdicts, per-difficulty breakdown, limitations (contamination, oracle vs deployable gap, prices and model versions as of date).
+- [x] `aec report` regenerates RESULTS tables from traces with zero API calls.
+- [x] CI green.
+- [x] README: result summary in first 10 lines, reproduction commands, links to DESIGN and RESULTS.
+- [x] Skill passes its scenarios (TASKS.md M5).

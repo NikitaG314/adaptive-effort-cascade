@@ -131,4 +131,14 @@ Acceptance commands:
      - Included `model`, `max_output_tokens`, `temperature` in cache keys, seeded `StrictBudgetController` from prior `traces.db` spend on resume, made `TraceLogger.mark_task_final` $O(1)$ append-only, added `--seed` override + `[min_cost, max_cost]` range in `cli.py`, and released retry semaphores during backoff.
      - Verified by `tests/test_review_fixes.py`: `33 passed`, `mypy --strict` & `ruff` clean.
 
+## M5 Live Evaluation & Project Completion (2026-11-29)
+
+- **CLI & Provider Fixes**:
+  - Fixed `aec prepare-data` to check for actual Spider/BIRD raw files instead of directory existence (`tests/test_review_fixes.py`).
+  - Added `openrouter`, `groq`, and `klio` (`https://api.klio.tech/v1`) provider adapters in `src/aec/executor/factory.py` and `OpenAIExecutor`, plus `Retry-After` / `XmYs` / `ms` backoff parsing in `src/aec/executor/retry.py`.
+- **Live Dev & Frozen Test Runs (`klio-heldout-dev` & `klio-heldout-test`)**:
+  - Executed all 9 strategies (`S1`–`S8`) on `dev` (`n=32`) and once on the frozen `test` split (`n=76`, `--final`, total test spend `$0.8353`).
+  - Updated `docs/RESULTS.md`, `README.md`, and `PRD.md` with measured 95% CIs, `H1`–`H5` verdicts, Pareto plot link, failure analysis, and limitations.
+  - Verified `ruff check .`, `ruff format --check`, `mypy src`, and `pytest -q` (`36 passed`).
+
 

@@ -7,10 +7,11 @@ LLM agents typically run every request at a fixed model and reasoning effort. Ea
 - **Baseline Specs**: [PRD.md](../PRD.md) (`SC1`–`SC3`, `H1`–`H5`), [ARCHITECTURE.md](../ARCHITECTURE.md) (`L0`–`L3`, `P0`–`P4`/`P2b`/`P3b`, `S1`–`S8`), [EVAL_PLAN.md](../EVAL_PLAN.md) (statistical protocol), and [RESULTS.md](RESULTS.md) (run status and outcomes).
 - **Quick Legend**: `L0`–`L3` = 4-tier model/effort ladder; `S1`/`S2` = fixed `L0`/`L3`; `S3` = rule-based static router (`P1`); `S4`–`S7` = oracle-driven cascades (`P2`, `P3`, `P4`, `P2b`); `S5b` = tool-only self-escalation with no verifier (`P3b`); `S8` = deployable-verifier cascade (`P2`).
 
-Two architectural gates govern the system:
+Three architectural gates govern the system:
 
-1. **Gate 1 — Objective Verifier First**: Escalation is driven by deterministic execution signals (`SqlOracleVerifier` as an offline reference, `SqlDeployableVerifier` for production-safe control). Verbalized confidence and self-escalation tool calls are logged as auxiliary or experimental signals (`H3`: tool-only escalation vs. `S3`; `H4`: confidence calibration), never trusted as standalone production verifiers.
-2. **Gate 2 — Compute-Fixable Failures Only**: Failures caused by missing data, missing schemas, or unavailable databases are classified as `blocked` and terminate immediately with zero escalations rather than burning budget at higher tiers.
+1. **Gate 1 — Objective Verifier First (with Measured Recall & False-Pass Rate)**: Escalation is driven by deterministic execution signals (`SqlOracleVerifier` as an offline reference, `SqlDeployableVerifier` for production-safe control). Partial/deployable verifiers (`S8`) are audited on `dev` against the oracle for **false-pass rate** (`False-Pass (%)`) and **escalation recall** (`Esc. Recall (%)`). Verbalized confidence and self-escalation tool calls are logged only as auxiliary/experimental signals (`H3`, `H4`).
+2. **Gate 2 — Compute-Fixable Failures Only**: Deterministic environment/permission blockers (`BLOCKED:`, `unable to open database`, `permission denied`, `access denied`, `missing tool`, empty schema) are classified as `blocked` and terminate immediately with zero escalations.
+3. **Gate 3 — Latency & Economic Break-Even Pre-Check**: Sequential escalation multiplies tail latency (`p95`/`p99`) and only saves money when the `L0` solve rate satisfies `p0 > (c0 + v) / c_top` (`break_even_l0_pass_rate` in `cost.py`, reported by `aec estimate` and `aec report`).
 
 ### 1.1 Non-Goals
 Per [PRD.md](../PRD.md) §5, `aec` intentionally excludes: learned or fine-tuned routing classifiers, model fine-tuning, multi-agent orchestration, domains outside text-to-SQL, and an interactive web UI beyond static Markdown reports and plots.
@@ -41,7 +42,7 @@ Task
 ### 2.1 Key Invariants
 - **Single Provider Boundary**: Every uncached LLM call flows through an `Executor` preceded by `BudgetController.authorize(...)` ([harness.py](../src/aec/harness.py)). Checking `ResponseCache.get` before `authorize` ensures `$0` warm-cache replays are never blocked by tight run budgets (`PRD.md` SC4).
 - **Zero Hardcoded Model Names or Prices**: Model IDs, providers, opaque `request_params`, and per-million-token prices live only in [levels.yaml](../configs/levels.yaml). Upfront checks in [cli.py](../src/aec/cli.py), [cost.py](../src/aec/cost.py), and [retry.py](../src/aec/executor/retry.py) refuse to run real executors if any `TODO_VERIFY` placeholder remains.
-- **Prompt Cache Preservation**: `SYSTEM_PROMPT` is kept byte-identical across attempts so provider prompt caching (`cache_read` / `cache_write`) remains valid whenever retries or effort increases stay on the same model. Switching models invalidates provider prompt cache, and re-paid input tokens are accounted for in actual billed usage.
+- **Prompt Cache Preservation & Sanitized Feedback**: `SYSTEM_PROMPT` and tool schemas are kept byte-identical across attempts on the same model (note: changing thinking/reasoning parameters may invalidate message-prefix cache on some providers; verify against current provider docs). `format_feedback` passes `VerifierResult.detail` through `sanitize_verifier_detail` (stripping control characters and bounding length to 240 chars) and never echoes raw database cell payloads into prompts.
 - **Single-Process Write Serialization**: Within the single-process async runner, `TraceLogger` and `ResponseCache` writes execute synchronously on the event loop thread without interleaving.
 
 ---
