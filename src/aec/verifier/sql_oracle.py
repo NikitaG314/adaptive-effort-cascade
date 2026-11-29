@@ -116,6 +116,25 @@ def execute_readonly_sqlite(
         conn.close()
 
 
+def resolve_task_db_path(
+    default_db_dir: Path,
+    db_dirs_by_dataset: dict[str, Path] | None,
+    *,
+    dataset: str,
+    db_id: str,
+) -> Path:
+    """Resolve DB path using dataset-specific root when configured, else default_db_dir."""
+    if db_dirs_by_dataset:
+        ds_key = dataset.lower()
+        base_key = ds_key.removesuffix("_dev")
+        for key in (ds_key, base_key):
+            if key in db_dirs_by_dataset:
+                mapped = resolve_safe_db_path(db_dirs_by_dataset[key], db_id)
+                if mapped.exists() or not resolve_safe_db_path(default_db_dir, db_id).exists():
+                    return mapped
+    return resolve_safe_db_path(default_db_dir, db_id)
+
+
 class SqlOracleVerifier:
     """Compares model SQL execution results against task.gold_sql in a read-only sandbox."""
 
@@ -123,15 +142,19 @@ class SqlOracleVerifier:
         self,
         db_dir: Path,
         *,
+        db_dirs_by_dataset: dict[str, Path] | None = None,
         timeout_s: float = 10.0,
         row_cap: int = 10000,
     ) -> None:
         self._db_dir = db_dir
+        self._db_dirs_by_dataset = db_dirs_by_dataset
         self._timeout_s = timeout_s
         self._row_cap = row_cap
 
-    def _db_path(self, db_id: str) -> Path:
-        return resolve_safe_db_path(self._db_dir, db_id)
+    def _db_path(self, db_id: str, dataset: str = "") -> Path:
+        return resolve_task_db_path(
+            self._db_dir, self._db_dirs_by_dataset, dataset=dataset, db_id=db_id
+        )
 
     def check(self, task: Task, output: str) -> VerifierResult:
         if not task.gold_sql:
@@ -148,7 +171,7 @@ class SqlOracleVerifier:
                 detail="Output is not a single SELECT/WITH statement.",
             )
 
-        db_path = self._db_path(task.db_id)
+        db_path = self._db_path(task.db_id, task.dataset)
         if not db_path.exists():
             return VerifierResult(
                 passed=False,

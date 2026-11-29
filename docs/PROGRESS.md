@@ -124,6 +124,11 @@ Acceptance commands:
    - Fixed duplicate trace `step` on mid-self-consistency (`S8`) budget denial in `src/aec/harness.py` via `pending_unlogged` tracking.
    - Instantiated `StrictBudgetController` per strategy inside `aec run --strategy all` (`src/aec/cli.py`) so earlier strategies cannot exhaust `max_total_usd` for later strategies, and aligned `SqlDeployableVerifier` default `agreement_threshold` to `0.66`.
    - Synced `docs/RESULTS.md` (`price_as_of: 2026-11-28` in `configs/levels.yaml`, `TODO_SET` in `configs/experiments.yaml`).
-   - **Open items documented for live runs**: multi-dataset `--db-dir` resolution for BIRD (`data/raw/bird/dev_databases`) alongside Spider, wiring `escalate(reason, required_level)` tool schemas + confidence elicitation into live executors for `S5`/`S5b`/`H4`, and wiring `stats.py` `H1`–`H5` verdicts into `aec report`.
+   - **All Stage 9 items now resolved (2026-11-29)**:
+     - Multi-dataset DB routing (`--bird-db-dir` + `resolve_task_db_path` in `cli.py`, `sql_oracle.py`, `sql_deployable.py`) so Spider + BIRD + `custom_heldout` run together with zero false `blocked` errors.
+     - Live `escalate(reason, required_level)` tool declaration & parsing wired across `GeminiExecutor`, `AnthropicExecutor`, and `OpenAIExecutor` (`enable_escalate_tool` on `Context` + `_target_level` jump in `SelfEscalatePolicy`), and `CONFIDENCE: <float>` elicitation added to `SYSTEM_PROMPT` for `H4`.
+     - Automated `H1`–`H5` statistical verdicts, extended latency/cost percentiles (`p50`/`p99` latency, `p95` cost), escalation precision/recall, full `wasted_cost` (including failed `retry`/`best_of_n`), and `public` vs. `custom_heldout` split wired into `report.py`.
+     - Included `model`, `max_output_tokens`, `temperature` in cache keys, seeded `StrictBudgetController` from prior `traces.db` spend on resume, made `TraceLogger.mark_task_final` $O(1)$ append-only, added `--seed` override + `[min_cost, max_cost]` range in `cli.py`, and released retry semaphores during backoff.
+     - Verified by `tests/test_review_fixes.py`: `33 passed`, `mypy --strict` & `ruff` clean.
 
 

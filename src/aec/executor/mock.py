@@ -13,6 +13,7 @@ class ScriptedResponse:
     verbalized_confidence: float | None = None
     escalate_tool_called: bool = False
     escalate_reason: str | None = None
+    escalate_required_level: str | None = None
     error: Exception | None = None
 
 
@@ -89,4 +90,5 @@ class MockExecutor:
             verbalized_confidence=resp.verbalized_confidence,
             escalate_tool_called=resp.escalate_tool_called,
             escalate_reason=resp.escalate_reason,
+            escalate_required_level=resp.escalate_required_level,
         )

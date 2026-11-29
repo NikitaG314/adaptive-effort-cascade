@@ -1,4 +1,6 @@
-# ARCHITECTURE.md
+# ARCHITECTURE: Adaptive Effort Cascade (`aec`)
+
+`aec` evaluates whether an objective-verifier-controlled LLM escalation ladder matches always-strongest quality at lower cost on text-to-SQL. See [PRD.md](PRD.md) for goals and hypotheses, [EVAL_PLAN.md](EVAL_PLAN.md) for strategy definitions (`S1`–`S8`, `S5b`) and statistical tests, and [docs/DESIGN.md](docs/DESIGN.md) for design rationale, alternatives considered, and security/operational risks.
 
 ## 1. Flow
 
@@ -77,7 +79,7 @@ class TaskResult(BaseModel):
 
 ```python
 class Executor(Protocol):
-    async def run(self, task: Task, level: LevelConfig, context: Context) -> Attempt: ...
+    async def run(self, task: Task, level: LevelConfig, context: Context, *, step: int = 0) -> Attempt: ...
     def estimate(self, task: Task, level: LevelConfig, context: Context) -> PlannedCall: ...
 
 class Verifier(Protocol):
@@ -108,7 +110,8 @@ Four levels in `configs/levels.yaml`: L0 (small model, minimal effort), L1 (smal
 | P1 StaticRoute | `StaticRouter` picks the level once; no escalation |
 | P2 Cascade | On verifier fail: next level up. Stop when passed, at top level, or budget/limit hit |
 | P2b Cascade-skip | Ladder L0 -> L2 -> L3 (config `ladder: [L0, L2, L3]`) |
-| P3 SelfEscalate | P2 plus an `escalate(reason, required_level)` tool exposed to the model; a call counts as an additional escalation signal, never the only one. Without a verifier (S5 variant), the tool call is the only trigger (for H3) |
+| P3 SelfEscalate | P2 plus an `escalate(reason, required_level)` tool exposed to the model; with a verifier (`S5`), tool calls are logged alongside verifier signals |
+| P3b SelfEscalate (no verifier) | Variant (`S5b`) where `escalate(reason, required_level)` tool call is the sole escalation trigger (for `H3`) |
 | P4 CascadeScaffold | Between levels: first `retry` with verifier feedback at the same level, then `best_of_n` (n from config), then escalate |
 
 Stop rules: budget denied; `max_escalations` reached; top level failed (`failed`); failure classified as missing data/tool (`blocked`, no escalation).

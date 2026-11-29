@@ -8,19 +8,29 @@ from typing import Any
 
 
 def summarize_traces(jsonl_path: Path) -> list[dict[str, Any]]:
-    by_strat_task: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    by_step: dict[tuple[str, str, int], dict[str, Any]] = {}
     with jsonl_path.open("r", encoding="utf-8") as f:
-        for line in f:
+        for idx, line in enumerate(f):
             line = line.strip()
             if not line:
                 continue
             rec = json.loads(line)
-            by_strat_task[(str(rec["strategy"]), str(rec["task_id"]))].append(rec)
+            step = int(rec.get("step", idx))
+            by_step[(str(rec["strategy"]), str(rec["task_id"]), step)] = rec
+
+    by_strat_task: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for (strat, tid, _step), rec in sorted(by_step.items()):
+        by_strat_task[(strat, tid)].append(rec)
 
     by_strat: dict[str, list[tuple[float, float, int]]] = defaultdict(list)
     for (strat, _tid), attempts in by_strat_task.items():
         task_cost = sum(float(a["cost_usd"]) for a in attempts)
-        wasted = sum(float(a["cost_usd"]) for a in attempts if a.get("action") == "escalate")
+        wasted = sum(
+            float(a["cost_usd"])
+            for a in attempts
+            if a.get("final_status") is None
+            and a.get("action") in {"escalate", "retry", "best_of_n"}
+        )
         correct = 1 if any(a.get("oracle_correct") is True for a in attempts) else 0
         by_strat[strat].append((task_cost, wasted, correct))
 

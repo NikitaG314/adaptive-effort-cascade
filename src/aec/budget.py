@@ -12,7 +12,7 @@ class BudgetController(Protocol):
 class StrictBudgetController:
     """Enforces per-task and per-run budget caps before every Executor call."""
 
-    def __init__(self, config: BudgetConfig) -> None:
+    def __init__(self, config: BudgetConfig, *, initial_spent_usd: float = 0.0) -> None:
         if config.max_total_usd == "TODO_SET" or config.max_usd_per_task == "TODO_SET":
             raise ValueError("Budget limits max_total_usd and max_usd_per_task must be numeric.")
         self._max_total_usd = float(config.max_total_usd)
@@ -20,7 +20,7 @@ class StrictBudgetController:
         self._max_escalations = config.max_escalations
         self._max_attempts_per_task = config.max_attempts_per_task
         self._max_wall_seconds_per_task = config.max_wall_seconds_per_task
-        self._total_spent_usd = 0.0
+        self._total_spent_usd = initial_spent_usd
 
     @property
     def total_spent_usd(self) -> float:

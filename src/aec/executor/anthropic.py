@@ -6,7 +6,12 @@ from anthropic import AsyncAnthropic
 
 from aec.cost import compute_cost_usd
 from aec.executor.mock import estimate_planned_call
-from aec.executor.retry import call_with_retry, ensure_request_params_verified
+from aec.executor.retry import (
+    ESCALATE_PARAMETERS_SCHEMA,
+    ESCALATE_TOOL_DESCRIPTION,
+    call_with_retry,
+    ensure_request_params_verified,
+)
 from aec.models import Attempt, Context, LevelConfig, PlannedCall, Task, Usage
 
 
@@ -67,6 +72,14 @@ class AnthropicExecutor:
         }
         if level.temperature is not None:
             kwargs["temperature"] = level.temperature
+        if context.enable_escalate_tool:
+            kwargs["tools"] = [
+                {
+                    "name": "escalate",
+                    "description": ESCALATE_TOOL_DESCRIPTION,
+                    "input_schema": ESCALATE_PARAMETERS_SCHEMA,
+                }
+            ]
 
         client = self._get_client()
         t0 = time.monotonic()
@@ -77,12 +90,26 @@ class AnthropicExecutor:
         )
         latency_ms = int((time.monotonic() - t0) * 1000)
 
-        text_parts = [
-            getattr(block, "text", "")
-            for block in getattr(resp, "content", [])
-            if getattr(block, "type", None) == "text"
-        ]
-        output = "\n".join(p for p in text_parts if p).strip()
+        text_parts: list[str] = []
+        esc_called = False
+        esc_reason: str | None = None
+        esc_req_lvl: str | None = None
+        for block in getattr(resp, "content", []):
+            btype = getattr(block, "type", None)
+            if btype == "text":
+                txt = getattr(block, "text", "")
+                if txt:
+                    text_parts.append(txt)
+            elif btype == "tool_use" and getattr(block, "name", None) == "escalate":
+                esc_called = True
+                inp = getattr(block, "input", {})
+                if isinstance(inp, dict):
+                    raw_reason = inp.get("reason")
+                    raw_lvl = inp.get("required_level")
+                    esc_reason = str(raw_reason) if raw_reason is not None else None
+                    esc_req_lvl = str(raw_lvl) if raw_lvl is not None else None
+
+        output = "\n".join(text_parts).strip()
         usage = parse_anthropic_usage(resp.usage)
         cost_usd = compute_cost_usd(usage, level, thinking_billed_separately=False)
         return Attempt(
@@ -92,4 +119,7 @@ class AnthropicExecutor:
             usage=usage,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
+            escalate_tool_called=esc_called,
+            escalate_reason=esc_reason,
+            escalate_required_level=esc_req_lvl,
         )

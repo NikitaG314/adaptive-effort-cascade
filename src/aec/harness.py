@@ -21,14 +21,16 @@ from aec.models import (
     VerifierResult,
 )
 from aec.policy.base import EscalationPolicy
+from aec.policy.selfescalate import SelfEscalatePolicy
 from aec.router.base import Router
 from aec.trace import TraceLogger, TraceRecord
 from aec.verifier.base import Verifier
 from aec.verifier.sql_deployable import SqlDeployableVerifier
 
 SYSTEM_PROMPT = (
-    "You are an expert SQLite assistant. Return ONLY a single valid SQLite SELECT or WITH query "
-    "that answers the question against the provided schema, with no explanation."
+    "You are an expert SQLite assistant. Return a single valid SQLite SELECT or WITH query "
+    "that answers the question against the provided schema, followed on a new line by "
+    "'CONFIDENCE: <float between 0.0 and 1.0>' indicating your certainty, with no other text."
 )
 
 FinalStatus = Literal["passed", "failed", "blocked", "budget_exceeded"]
@@ -135,6 +137,7 @@ async def solve_task(
     t_start = time.monotonic()
     pending_best_of_n = 0
 
+    use_esc_tool = isinstance(policy, SelfEscalatePolicy)
     step = 0
     while True:
         level = levels_by_id[level_id]
@@ -143,21 +146,29 @@ async def solve_task(
             system_prompt=SYSTEM_PROMPT,
             task_prompt=build_task_prompt(task),
             feedback_block=feedback,
+            enable_escalate_tool=use_esc_tool,
         )
         prompt_hash = hash_json(
             {
                 "sys": context.system_prompt,
                 "usr": context.task_prompt,
                 "fb": context.feedback_block,
+                "esc_tool": context.enable_escalate_tool,
             }
         )
+        cache_params: dict[str, Any] = {
+            **level.request_params,
+            "__model__": level.model,
+            "__max_out__": level.max_output_tokens,
+            "__temp__": level.temperature,
+        }
         cache_key = make_cache_key(
             task_id=task.id,
             level_id=level.id,
             prompt_hash=prompt_hash,
             attempt_index=level_counts[level.id],
             seed=seed,
-            request_params=level.request_params,
+            request_params=cache_params,
         )
         level_counts[level.id] += 1
 
@@ -262,8 +273,7 @@ async def solve_task(
         else:
             v_res = VerifierResult(passed=True, signal="ok", detail="no_verifier")
 
-        # Self-consistency: log primary sample, then run K-1 extra billed/traced samples.
-        primary_step = step
+        # Self-consistency: run up to K-1 extra billed/traced samples, logging each step once.
         sc_ran = False
         if (
             isinstance(driving_verifier, SqlDeployableVerifier)
@@ -271,41 +281,10 @@ async def solve_task(
             and v_res.passed
         ):
             sc_ran = True
-            logger.log(
-                TraceRecord(
-                    run_id=run_id,
-                    task_id=task.id,
-                    strategy=strategy_name,
-                    seed=seed,
-                    step=primary_step,
-                    level_id=level.id,
-                    model=level.model,
-                    request_params_hash=hash_json(level.request_params),
-                    tokens_in=attempt.usage.tokens_in,
-                    tokens_out=attempt.usage.tokens_out,
-                    tokens_thinking=attempt.usage.tokens_thinking,
-                    cache_read=attempt.usage.cache_read,
-                    cache_write=attempt.usage.cache_write,
-                    cost_usd=attempt.cost_usd,
-                    latency_ms=attempt.latency_ms,
-                    verifier_passed=True,
-                    verifier_signal="ok",
-                    verifier_detail="self_consistency_primary",
-                    action="best_of_n",
-                    escalation_reason="self_consistency",
-                    verbalized_confidence=attempt.verbalized_confidence,
-                    final_status=None,
-                    oracle_correct=None,
-                    cache_hit=cache_hit,
-                    config_hash=config_hash,
-                    git_commit=git_commit,
-                    price_as_of=str(level.price_as_of),
-                )
-            )
             sc_outputs = [attempt.output]
             last_sc_att = attempt
             last_sc_hit = cache_hit
-            pending_unlogged = False
+            last_sc_detail = "self_consistency_primary"
             for _ in range(self_consistency_k - 1):
                 sc_state = State(
                     task=task,
@@ -316,50 +295,51 @@ async def solve_task(
                     elapsed_s=time.monotonic() - t_start,
                     escalations=escalations,
                 )
-                if not budget.authorize(sc_state, executor.estimate(task, level, context)):
-                    break
-                if pending_unlogged:
-                    logger.log(
-                        TraceRecord(
-                            run_id=run_id,
-                            task_id=task.id,
-                            strategy=strategy_name,
-                            seed=seed,
-                            step=last_sc_att.step,
-                            level_id=level.id,
-                            model=level.model,
-                            request_params_hash=hash_json(level.request_params),
-                            tokens_in=last_sc_att.usage.tokens_in,
-                            tokens_out=last_sc_att.usage.tokens_out,
-                            tokens_thinking=last_sc_att.usage.tokens_thinking,
-                            cache_read=last_sc_att.usage.cache_read,
-                            cache_write=last_sc_att.usage.cache_write,
-                            cost_usd=last_sc_att.cost_usd,
-                            latency_ms=last_sc_att.latency_ms,
-                            verifier_passed=True,
-                            verifier_signal="ok",
-                            verifier_detail="self_consistency_sample",
-                            action="best_of_n",
-                            escalation_reason="self_consistency",
-                            verbalized_confidence=last_sc_att.verbalized_confidence,
-                            final_status=None,
-                            oracle_correct=None,
-                            cache_hit=last_sc_hit,
-                            config_hash=config_hash,
-                            git_commit=git_commit,
-                            price_as_of=str(level.price_as_of),
-                        )
-                    )
                 sc_key = make_cache_key(
                     task_id=task.id,
                     level_id=level.id,
                     prompt_hash=prompt_hash,
                     attempt_index=level_counts[level.id],
                     seed=seed,
-                    request_params=level.request_params,
+                    request_params=cache_params,
+                )
+                sc_cached = cache.get(sc_key) if cache is not None else None
+                if sc_cached is None and not budget.authorize(
+                    sc_state, executor.estimate(task, level, context)
+                ):
+                    break
+                logger.log(
+                    TraceRecord(
+                        run_id=run_id,
+                        task_id=task.id,
+                        strategy=strategy_name,
+                        seed=seed,
+                        step=last_sc_att.step,
+                        level_id=level.id,
+                        model=level.model,
+                        request_params_hash=hash_json(level.request_params),
+                        tokens_in=last_sc_att.usage.tokens_in,
+                        tokens_out=last_sc_att.usage.tokens_out,
+                        tokens_thinking=last_sc_att.usage.tokens_thinking,
+                        cache_read=last_sc_att.usage.cache_read,
+                        cache_write=last_sc_att.usage.cache_write,
+                        cost_usd=last_sc_att.cost_usd,
+                        latency_ms=last_sc_att.latency_ms,
+                        verifier_passed=True,
+                        verifier_signal="ok",
+                        verifier_detail=last_sc_detail,
+                        action="best_of_n",
+                        escalation_reason="self_consistency",
+                        verbalized_confidence=last_sc_att.verbalized_confidence,
+                        final_status=None,
+                        oracle_correct=None,
+                        cache_hit=last_sc_hit,
+                        config_hash=config_hash,
+                        git_commit=git_commit,
+                        price_as_of=str(level.price_as_of),
+                    )
                 )
                 level_counts[level.id] += 1
-                sc_cached = cache.get(sc_key) if cache is not None else None
                 step += 1
                 if sc_cached is not None:
                     sc_att = sc_cached.model_copy(update={"step": step})
@@ -370,15 +350,20 @@ async def solve_task(
                     budget.record(sc_att.cost_usd)
                     if cache is not None:
                         cache.put(sc_key, sc_att)
-                sc_sql, _ = extract_sql_and_confidence(sc_att.output)
-                sc_att = sc_att.model_copy(update={"output": sc_sql})
+                sc_sql, sc_conf = extract_sql_and_confidence(sc_att.output)
+                if sc_conf is not None and sc_att.verbalized_confidence is None:
+                    sc_att = sc_att.model_copy(
+                        update={"output": sc_sql, "verbalized_confidence": sc_conf}
+                    )
+                else:
+                    sc_att = sc_att.model_copy(update={"output": sc_sql})
                 attempts.append(sc_att)
                 spent_usd += sc_att.cost_usd
                 total_latency_ms += sc_att.latency_ms
                 sc_outputs.append(sc_att.output)
                 last_sc_att = sc_att
                 last_sc_hit = sc_hit
-                pending_unlogged = True
+                last_sc_detail = "self_consistency_sample"
                 verifier_results.append(v_res)
             v_res, chosen_sql = driving_verifier.check_consistency(task, sc_outputs)
             attempt = last_sc_att.model_copy(update={"output": chosen_sql})

@@ -6,7 +6,7 @@ from typing import Any
 from aec.models import Task, VerifierResult
 from aec.verifier.sql_oracle import (
     execute_readonly_sqlite,
-    resolve_safe_db_path,
+    resolve_task_db_path,
     validate_single_select,
 )
 
@@ -18,19 +18,23 @@ class SqlDeployableVerifier:
         self,
         db_dir: Path,
         *,
+        db_dirs_by_dataset: dict[str, Path] | None = None,
         timeout_s: float = 10.0,
         row_cap: int = 10000,
         require_non_empty: bool = True,
         agreement_threshold: float = 0.66,
     ) -> None:
         self._db_dir = db_dir
+        self._db_dirs_by_dataset = db_dirs_by_dataset
         self._timeout_s = timeout_s
         self._row_cap = row_cap
         self._require_non_empty = require_non_empty
         self._agreement_threshold = agreement_threshold
 
-    def _db_path(self, db_id: str) -> Path:
-        return resolve_safe_db_path(self._db_dir, db_id)
+    def _db_path(self, db_id: str, dataset: str = "") -> Path:
+        return resolve_task_db_path(
+            self._db_dir, self._db_dirs_by_dataset, dataset=dataset, db_id=db_id
+        )
 
     def _run_one(self, task: Task, output: str) -> tuple[VerifierResult, tuple[Any, ...] | None]:
         if validate_single_select(output) is None:
@@ -43,7 +47,7 @@ class SqlDeployableVerifier:
                 None,
             )
 
-        db_path = self._db_path(task.db_id)
+        db_path = self._db_path(task.db_id, task.dataset)
         if not db_path.exists():
             return (
                 VerifierResult(

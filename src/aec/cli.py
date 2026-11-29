@@ -35,6 +35,7 @@ from aec.report import generate_report
 from aec.router.base import Router
 from aec.router.fixed import FixedRouter
 from aec.router.static import StaticRouter
+from aec.trace import TraceLogger
 from aec.verifier.base import Verifier
 from aec.verifier.sql_deployable import SqlDeployableVerifier
 from aec.verifier.sql_oracle import SqlOracleVerifier
@@ -115,9 +116,13 @@ def run(
     data_dir: Annotated[Path, typer.Option("--data-dir", help="Processed JSONL data dir")] = Path(
         "data/processed"
     ),
-    db_dir: Annotated[Path, typer.Option("--db-dir", help="SQLite databases root")] = Path(
+    db_dir: Annotated[Path, typer.Option("--db-dir", help="Spider/custom SQLite root")] = Path(
         "data/raw/spider/database"
     ),
+    bird_db_dir: Annotated[
+        Path, typer.Option("--bird-db-dir", help="BIRD SQLite databases root")
+    ] = Path("data/raw/bird/dev_databases"),
+    seed: int | None = typer.Option(None, "--seed", help="Optional seed override (e.g. k=3 runs)"),
     results_dir: Annotated[Path, typer.Option("--results-dir", help="Results root dir")] = Path(
         "results"
     ),
@@ -167,10 +172,13 @@ def run(
     if not tasks:
         raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
 
+    db_dirs_map = {"bird": bird_db_dir, "bird_dev": bird_db_dir}
     sandbox_cfg = pol_cfg.verifier.get("sandbox", {})
     timeout_s = float(sandbox_cfg.get("timeout_s", 10.0))
     row_cap = int(sandbox_cfg.get("row_cap", 10000))
-    oracle = SqlOracleVerifier(db_dir, timeout_s=timeout_s, row_cap=row_cap)
+    oracle = SqlOracleVerifier(
+        db_dir, db_dirs_by_dataset=db_dirs_map, timeout_s=timeout_s, row_cap=row_cap
+    )
 
     dep_cfg = pol_cfg.verifier.get("deployable", {})
     sc_cfg = dep_cfg.get("self_consistency", {}) if isinstance(dep_cfg, dict) else {}
@@ -178,6 +186,7 @@ def run(
     sc_k = int(sc_cfg.get("k", 3)) if sc_enabled else 1
     deployable = SqlDeployableVerifier(
         db_dir,
+        db_dirs_by_dataset=db_dirs_map,
         timeout_s=timeout_s,
         row_cap=row_cap,
         require_non_empty=bool(dep_cfg.get("require_non_empty", True)),
@@ -189,13 +198,19 @@ def run(
     providers = {lvl.provider for lvl in levels_by_id.values()}
     executors = {p: create_executor(p, concurrency=exp.concurrency) for p in providers}
 
+    run_seed = seed if seed is not None else exp.seed
     resolved_run_id = run_id or f"{exp.name}-{split}"
     run_dir = results_dir / resolved_run_id
     cache = ResponseCache(results_dir / "cache" / "response_cache.db")
     static_cfg = pol_cfg.router.get("static")
     try:
         for strat_id in target_strategies:
-            budget = StrictBudgetController(exp.budget)
+            probe_logger = TraceLogger(run_dir)
+            try:
+                prior_spent = probe_logger.spent_usd(resolved_run_id, strat_id)
+            finally:
+                probe_logger.close()
+            budget = StrictBudgetController(exp.budget, initial_spent_usd=prior_spent)
             strat_cfg = exp.strategies[strat_id]
             router = _build_router(
                 strat_cfg.router,
@@ -232,7 +247,7 @@ def run(
                     run_dir=run_dir,
                     cache=cache,
                     run_id=resolved_run_id,
-                    seed=exp.seed,
+                    seed=run_seed,
                     concurrency=exp.concurrency,
                     config_hash=config_hash,
                     self_consistency_k=sc_k if driving is deployable else 1,
@@ -294,9 +309,25 @@ def estimate(
             finally:
                 conn.close()
 
+    dep_cfg = pol_cfg.verifier.get("deployable", {})
+    sc_cfg = dep_cfg.get("self_consistency", {}) if isinstance(dep_cfg, dict) else {}
+    sc_k = (
+        int(sc_cfg.get("k", 3))
+        if (isinstance(sc_cfg, dict) and bool(sc_cfg.get("enabled", False)))
+        else 1
+    )
+
+    def _level_cost(t: Task, lid: str) -> float:
+        lvl = levels_by_id[lid]
+        if lid in obs_tokens:
+            avg_in, avg_out = obs_tokens[lid]
+            return compute_cost_usd(Usage(tokens_in=int(avg_in), tokens_out=int(avg_out)), lvl)
+        ctx = Context(system_prompt=SYSTEM_PROMPT, task_prompt=build_task_prompt(t))
+        return estimate_planned_call(lvl, ctx).max_cost_usd
+
     static_cfg = pol_cfg.router.get("static")
     lines = [
-        "| Strategy | Tasks | Est. Mean Cost ($) | Est. Total Cost ($) |",
+        "| Strategy | Tasks | Est. Min Cost ($) | Est. Max Total Cost ($) |",
         "|---|---:|---:|---:|",
     ]
     for strat_id, strat_cfg in exp.strategies.items():
@@ -306,18 +337,39 @@ def estimate(
             lvl_cfg.ladder[0],
             static_cfg if isinstance(static_cfg, dict) else None,
         )
-        total = 0.0
+        pspec = pol_cfg.policies[strat_cfg.policy]
+        ptype = pspec.get("type")
+        raw_ladder = pspec.get("ladder", lvl_cfg.ladder)
+        ladder = [str(x) for x in raw_ladder] if isinstance(raw_ladder, list) else lvl_cfg.ladder
+        per_lvl_mult = 1
+        if ptype == "cascade_scaffold":
+            retries = pspec.get("retries_with_feedback", 1)
+            bon = pspec.get("best_of_n", 3)
+            per_lvl_mult = (
+                1
+                + (int(retries) if isinstance(retries, int) else 1)
+                + (int(bon) if isinstance(bon, int) else 3)
+            )
+        if strat_cfg.verifier == "deployable":
+            per_lvl_mult *= sc_k
+
+        min_total = 0.0
+        max_total = 0.0
         for t in tasks:
             lid = router.route(t)
-            lvl = levels_by_id[lid]
-            if lid in obs_tokens:
-                avg_in, avg_out = obs_tokens[lid]
-                cost = compute_cost_usd(Usage(tokens_in=int(avg_in), tokens_out=int(avg_out)), lvl)
+            min_total += _level_cost(t, lid)
+            if ptype in {"fixed", "static_route"}:
+                max_total += _level_cost(t, lid) * per_lvl_mult
             else:
-                ctx = Context(system_prompt=SYSTEM_PROMPT, task_prompt=build_task_prompt(t))
-                cost = estimate_planned_call(lvl, ctx).max_cost_usd
-            total += cost
-        lines.append(f"| {strat_id} | {len(tasks)} | {total / len(tasks):.6f} | {total:.6f} |")
+                start_idx = ladder.index(lid) if lid in ladder else 0
+                end_idx = min(len(ladder), start_idx + 1 + exp.budget.max_escalations)
+                max_total += sum(
+                    _level_cost(t, step_lid) * per_lvl_mult
+                    for step_lid in ladder[start_idx:end_idx]
+                )
+        lines.append(
+            f"| {strat_id} | {len(tasks)} | {min_total / len(tasks):.6f} | {max_total:.6f} |"
+        )
     typer.echo("\n".join(lines))
 
 

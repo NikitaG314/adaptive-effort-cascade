@@ -18,6 +18,13 @@ class SelfEscalatePolicy:
         self._max_escalations = max_escalations
         self._verifier_required = verifier_required
 
+    def _target_level(self, idx: int, requested: str | None) -> str:
+        if requested and requested in self._ladder:
+            req_idx = self._ladder.index(requested)
+            if req_idx > idx:
+                return self._ladder[req_idx]
+        return self._ladder[idx + 1]
+
     def next(self, state: State) -> Action:
         last_vr = state.verifier_results[-1]
         last_attempt = state.attempts[-1]
@@ -38,7 +45,7 @@ class SelfEscalatePolicy:
                 return Action(kind="stop", reason="top_level_failed")
             return Action(
                 kind="escalate",
-                level_id=self._ladder[idx + 1],
+                level_id=self._target_level(idx, last_attempt.escalate_required_level),
                 feedback=None,
                 reason=f"self_escalate:{last_attempt.escalate_reason or 'tool'}",
             )
@@ -55,7 +62,7 @@ class SelfEscalatePolicy:
         suffix = "+self_escalate" if last_attempt.escalate_tool_called else ""
         return Action(
             kind="escalate",
-            level_id=self._ladder[idx + 1],
+            level_id=self._target_level(idx, last_attempt.escalate_required_level),
             feedback=format_feedback(last_attempt.output, last_vr),
             reason=f"verifier_{last_vr.signal}{suffix}",
         )

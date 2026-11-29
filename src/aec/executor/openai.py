@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import time
 from typing import Any
@@ -7,7 +8,12 @@ from openai import AsyncOpenAI
 
 from aec.cost import compute_cost_usd
 from aec.executor.mock import estimate_planned_call
-from aec.executor.retry import call_with_retry, ensure_request_params_verified
+from aec.executor.retry import (
+    ESCALATE_PARAMETERS_SCHEMA,
+    ESCALATE_TOOL_DESCRIPTION,
+    call_with_retry,
+    ensure_request_params_verified,
+)
 from aec.models import Attempt, Context, LevelConfig, PlannedCall, Task, Usage
 
 
@@ -80,6 +86,17 @@ class OpenAIExecutor:
         }
         if level.temperature is not None:
             kwargs["temperature"] = level.temperature
+        if context.enable_escalate_tool:
+            kwargs["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "escalate",
+                        "description": ESCALATE_TOOL_DESCRIPTION,
+                        "parameters": ESCALATE_PARAMETERS_SCHEMA,
+                    },
+                }
+            ]
 
         client = self._get_client()
         t0 = time.monotonic()
@@ -92,6 +109,24 @@ class OpenAIExecutor:
 
         choice = resp.choices[0]
         output = (getattr(choice.message, "content", None) or "").strip()
+        esc_called = False
+        esc_reason: str | None = None
+        esc_req_lvl: str | None = None
+        for tc in getattr(choice.message, "tool_calls", None) or []:
+            fn = getattr(tc, "function", None)
+            if getattr(fn, "name", None) == "escalate":
+                esc_called = True
+                raw_args = getattr(fn, "arguments", "{}") or "{}"
+                try:
+                    parsed = json.loads(raw_args) if isinstance(raw_args, str) else raw_args
+                except json.JSONDecodeError:
+                    parsed = {}
+                if isinstance(parsed, dict):
+                    r = parsed.get("reason")
+                    lvl = parsed.get("required_level")
+                    esc_reason = str(r) if r is not None else None
+                    esc_req_lvl = str(lvl) if lvl is not None else None
+
         usage = parse_openai_usage(resp.usage)
         cost_usd = compute_cost_usd(usage, level, thinking_billed_separately=False)
         return Attempt(
@@ -101,4 +136,7 @@ class OpenAIExecutor:
             usage=usage,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
+            escalate_tool_called=esc_called,
+            escalate_reason=esc_reason,
+            escalate_required_level=esc_req_lvl,
         )

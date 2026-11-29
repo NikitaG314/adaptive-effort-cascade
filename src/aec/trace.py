@@ -132,6 +132,16 @@ class TraceLogger:
         ).fetchall()
         return {str(r[0]) for r in rows}
 
+    def spent_usd(self, run_id: str, strategy: str) -> float:
+        row = self._conn.execute(
+            """
+            SELECT COALESCE(SUM(cost_usd), 0.0) FROM attempts
+            WHERE run_id = ? AND strategy = ? AND cache_hit = 0
+            """,
+            (run_id, strategy),
+        ).fetchone()
+        return float(row[0]) if row is not None else 0.0
+
     def mark_task_final(
         self,
         *,
@@ -142,7 +152,7 @@ class TraceLogger:
         final_status: str,
         oracle_correct: bool | None,
     ) -> None:
-        """Set final_status and oracle_correct on an already-logged final attempt."""
+        """Update SQLite final_status and append O(1) updated record to traces.jsonl."""
         self._conn.execute(
             """
             UPDATE attempts
@@ -159,24 +169,45 @@ class TraceLogger:
             ),
         )
         self._conn.commit()
-        if self._jsonl_path.exists():
-            lines = self._jsonl_path.read_text(encoding="utf-8").splitlines()
-            updated: list[str] = []
-            for line in lines:
-                if not line.strip():
-                    continue
-                rec = TraceRecord.model_validate_json(line)
-                if (
-                    rec.run_id == run_id
-                    and rec.task_id == task_id
-                    and rec.strategy == strategy
-                    and rec.step == step
-                ):
-                    rec = rec.model_copy(
-                        update={"final_status": final_status, "oracle_correct": oracle_correct}
-                    )
-                updated.append(rec.model_dump_json())
-            self._jsonl_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+        row = self._conn.execute(
+            """
+            SELECT * FROM attempts
+            WHERE run_id = ? AND task_id = ? AND strategy = ? AND step = ?
+            """,
+            (run_id, task_id, strategy, step),
+        ).fetchone()
+        if row is not None:
+            rec = TraceRecord(
+                run_id=str(row[0]),
+                task_id=str(row[1]),
+                strategy=str(row[2]),
+                seed=int(row[3]),
+                step=int(row[4]),
+                level_id=str(row[5]),
+                model=str(row[6]),
+                request_params_hash=str(row[7]),
+                tokens_in=int(row[8]),
+                tokens_out=int(row[9]),
+                tokens_thinking=int(row[10]),
+                cache_read=int(row[11]),
+                cache_write=int(row[12]),
+                cost_usd=float(row[13]),
+                latency_ms=int(row[14]),
+                verifier_passed=bool(row[15]),
+                verifier_signal=str(row[16]),
+                verifier_detail=str(row[17]),
+                action=str(row[18]),
+                escalation_reason=None if row[19] is None else str(row[19]),
+                verbalized_confidence=None if row[20] is None else float(row[20]),
+                final_status=None if row[21] is None else str(row[21]),
+                oracle_correct=None if row[22] is None else bool(row[22]),
+                cache_hit=bool(row[23]),
+                config_hash=str(row[24]),
+                git_commit=str(row[25]),
+                price_as_of=str(row[26]),
+            )
+            with self._jsonl_path.open("a", encoding="utf-8") as f:
+                f.write(rec.model_dump_json() + "\n")
 
     def close(self) -> None:
         self._conn.close()

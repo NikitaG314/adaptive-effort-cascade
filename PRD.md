@@ -36,7 +36,7 @@ Failing SC1 or SC2 does not fail the project; an analyzed negative result is an 
 
 In scope: ladder of 4 levels, policies P0-P4 and P2b, oracle and deployable SQL verifiers, budget controller, tracing, cost accounting, response cache, eval harness, statistics, report, CLI, skill.
 
-Out of scope: SaaS router, training a router model, fine-tuning, multi-agent systems, UI beyond a static report, domains other than text-to-SQL (JSON extraction is an optional stretch, not required).
+Out of scope: SaaS router, training a router model, fine-tuning, multi-agent systems, UI beyond a static report, domains other than text-to-SQL.
 
 ## 6. Functional requirements
 
@@ -47,7 +47,7 @@ Out of scope: SaaS router, training a router model, fine-tuning, multi-agent sys
 | FR3 | `Verifier` interface; `SqlOracleVerifier` (execution accuracy vs gold) and `SqlDeployableVerifier` (no gold) |
 | FR4 | `Router` interface; `FixedRouter(level)` and `StaticRouter` (difficulty classifier, rule-based first) |
 | FR5 | `EscalationPolicy` interface; implementations: Fixed (P0), StaticRoute (P1), Cascade (P2, P2b), SelfEscalate (P3), CascadeScaffold (P4) |
-| FR6 | `BudgetController` enforcing tokens, USD, wall time, escalation count per task and USD per run |
+| FR6 | `BudgetController` enforcing attempts, USD, wall time, and escalation count per task plus USD per run |
 | FR7 | Cost accounting from actual provider usage with config prices and `price_as_of` |
 | FR8 | `TraceLogger`: JSONL per attempt plus SQLite index; schema in ARCHITECTURE.md |
 | FR9 | Response cache with deterministic keys; warm-cache re-run makes zero calls |

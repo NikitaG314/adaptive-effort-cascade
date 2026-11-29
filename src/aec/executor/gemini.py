@@ -7,7 +7,12 @@ from google.genai import types
 
 from aec.cost import compute_cost_usd
 from aec.executor.mock import estimate_planned_call
-from aec.executor.retry import call_with_retry, ensure_request_params_verified
+from aec.executor.retry import (
+    ESCALATE_PARAMETERS_SCHEMA,
+    ESCALATE_TOOL_DESCRIPTION,
+    call_with_retry,
+    ensure_request_params_verified,
+)
 from aec.models import Attempt, Context, LevelConfig, PlannedCall, Task, Usage
 
 
@@ -69,6 +74,18 @@ class GeminiExecutor:
         }
         if level.temperature is not None:
             config_kwargs["temperature"] = level.temperature
+        if context.enable_escalate_tool:
+            config_kwargs["tools"] = [
+                types.Tool(
+                    function_declarations=[
+                        types.FunctionDeclaration(
+                            name="escalate",
+                            description=ESCALATE_TOOL_DESCRIPTION,
+                            parameters_json_schema=ESCALATE_PARAMETERS_SCHEMA,
+                        )
+                    ]
+                )
+            ]
         config = types.GenerateContentConfig(**config_kwargs)
 
         client = self._get_client()
@@ -85,6 +102,19 @@ class GeminiExecutor:
         latency_ms = int((time.monotonic() - t0) * 1000)
 
         output = (getattr(resp, "text", None) or "").strip()
+        esc_called = False
+        esc_reason: str | None = None
+        esc_req_lvl: str | None = None
+        for fc in getattr(resp, "function_calls", None) or []:
+            if getattr(fc, "name", None) == "escalate":
+                esc_called = True
+                args = getattr(fc, "args", {})
+                if isinstance(args, dict):
+                    r = args.get("reason")
+                    lvl = args.get("required_level")
+                    esc_reason = str(r) if r is not None else None
+                    esc_req_lvl = str(lvl) if lvl is not None else None
+
         usage = parse_gemini_usage(getattr(resp, "usage_metadata", None))
         # Gemini reports thoughts_token_count separately from candidates_token_count.
         cost_usd = compute_cost_usd(usage, level, thinking_billed_separately=True)
@@ -95,4 +125,7 @@ class GeminiExecutor:
             usage=usage,
             cost_usd=cost_usd,
             latency_ms=latency_ms,
+            escalate_tool_called=esc_called,
+            escalate_reason=esc_reason,
+            escalate_required_level=esc_req_lvl,
         )

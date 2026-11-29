@@ -54,6 +54,7 @@ class Attempt(BaseModel):
     verbalized_confidence: float | None = None
     escalate_tool_called: bool = False
     escalate_reason: str | None = None
+    escalate_required_level: str | None = None
 
 
 class VerifierResult(BaseModel):
@@ -124,3 +125,4 @@ class Context(BaseModel):
     system_prompt: str
     task_prompt: str
     feedback_block: str | None = None
+    enable_escalate_tool: bool = False
