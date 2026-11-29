@@ -196,8 +196,6 @@ def run(
     )
 
     providers = {lvl.provider for lvl in levels_by_id.values()}
-    executors = {p: create_executor(p, concurrency=exp.concurrency) for p in providers}
-
     run_seed = seed if seed is not None else exp.seed
     resolved_run_id = run_id or f"{exp.name}-{split}"
     run_dir = results_dir / resolved_run_id
@@ -205,6 +203,7 @@ def run(
     static_cfg = pol_cfg.router.get("static")
     try:
         for strat_id in target_strategies:
+            executors = {p: create_executor(p, concurrency=exp.concurrency) for p in providers}
             probe_logger = TraceLogger(run_dir)
             try:
                 prior_spent = probe_logger.spent_usd(resolved_run_id, strat_id)
@@ -478,17 +477,19 @@ def prepare_data(
     """Prepare Spider/BIRD datasets and the custom held-out SQLite benchmark."""
     spider_raw = raw_dir / "spider"
     bird_raw = raw_dir / "bird"
+    has_spider = (spider_raw / "dev.json").exists() and (spider_raw / "tables.json").exists()
+    has_bird = (bird_raw / "dev.json").exists() and (bird_raw / "dev_tables.json").exists()
     custom_tasks = prepare_custom_heldout(db_dir, out_dir / "custom_heldout.jsonl")
     typer.echo(f"Prepared {len(custom_tasks)} custom held-out tasks in {out_dir}.")
-    if spider_raw.exists():
+    if has_spider:
         tasks = prepare_spider(spider_raw, out_dir / "spider_dev.jsonl")
         typer.echo(f"Prepared {len(tasks)} Spider dev tasks.")
-    if bird_raw.exists():
+    if has_bird:
         tasks = prepare_bird(bird_raw, out_dir / "bird_dev.jsonl")
         typer.echo(f"Prepared {len(tasks)} BIRD dev tasks.")
-    if not spider_raw.exists() and not bird_raw.exists():
+    if not has_spider and not has_bird:
         typer.echo(
-            "Spider/BIRD raw dirs not found (only custom held-out built). "
+            "Spider/BIRD raw files not found (only custom held-out built). "
             "See src/aec/data/README.md for download instructions."
         )
 

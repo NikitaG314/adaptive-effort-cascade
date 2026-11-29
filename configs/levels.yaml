@@ -13,46 +13,46 @@
 ladder: [L0, L1, L2, L3]
 levels:
   - id: L0
-    provider: google
-    model: gemini-3.8-flash
-    request_params: { thinking_config: { thinking_level: minimal } }
+    provider: openai
+    model: gpt-5-mini
+    request_params: { reasoning_effort: minimal }
     max_output_tokens: 1024
-    temperature: 0.0
-    price_in_per_mtok: 0.75
-    price_out_per_mtok: 3.75
-    price_cache_read_per_mtok: 0.075
+    temperature: null
+    price_in_per_mtok: 0.25
+    price_out_per_mtok: 2.00
+    price_cache_read_per_mtok: 0.025
     price_cache_write_per_mtok: 0.0
-    price_as_of: 2026-11-28
+    price_as_of: 2026-11-29
   - id: L1
-    provider: google
-    model: gemini-3.8-flash
-    request_params: { thinking_config: { thinking_level: medium } }
-    max_output_tokens: 4096
+    provider: openai
+    model: gpt-5-mini
+    request_params: { reasoning_effort: medium }
+    max_output_tokens: 2048
     temperature: null
-    price_in_per_mtok: 0.75
-    price_out_per_mtok: 3.75
-    price_cache_read_per_mtok: 0.075
+    price_in_per_mtok: 0.25
+    price_out_per_mtok: 2.00
+    price_cache_read_per_mtok: 0.025
     price_cache_write_per_mtok: 0.0
-    price_as_of: 2026-11-28
+    price_as_of: 2026-11-29
   - id: L2
-    provider: google
-    model: gemini-3.1-pro-preview
-    request_params: { thinking_config: { thinking_level: medium } }
+    provider: openai
+    model: gpt-5
+    request_params: { reasoning_effort: medium }
+    max_output_tokens: 2048
+    temperature: null
+    price_in_per_mtok: 1.25
+    price_out_per_mtok: 10.00
+    price_cache_read_per_mtok: 0.125
+    price_cache_write_per_mtok: 0.0
+    price_as_of: 2026-11-29
+  - id: L3
+    provider: openai
+    model: gpt-5
+    request_params: { reasoning_effort: high }
     max_output_tokens: 4096
     temperature: null
-    price_in_per_mtok: 2.00
-    price_out_per_mtok: 12.00
-    price_cache_read_per_mtok: 0.20
+    price_in_per_mtok: 1.25
+    price_out_per_mtok: 10.00
+    price_cache_read_per_mtok: 0.125
     price_cache_write_per_mtok: 0.0
-    price_as_of: 2026-11-28
-  - id: L3
-    provider: google
-    model: gemini-3.1-pro-preview
-    request_params: { thinking_config: { thinking_level: high } }
-    max_output_tokens: 8192
-    temperature: null
-    price_in_per_mtok: 2.00
-    price_out_per_mtok: 12.00
-    price_cache_read_per_mtok: 0.20
-    price_cache_write_per_mtok: 0.0
-    price_as_of: 2026-11-28
+    price_as_of: 2026-11-29

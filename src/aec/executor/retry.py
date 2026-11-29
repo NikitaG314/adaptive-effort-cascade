@@ -1,4 +1,5 @@
 import asyncio
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -55,11 +56,33 @@ def is_retryable_status(exc: Exception) -> bool:
     }
 
 
+def parse_retry_after_s(exc: Exception, *, cap_s: float = 65.0) -> float | None:
+    """Extract server-requested Retry-After / retryDelay seconds from 429 errors."""
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None)
+    if headers is not None and hasattr(headers, "get"):
+        raw_hdr = headers.get("retry-after") or headers.get("Retry-After")
+        if raw_hdr is not None:
+            try:
+                return min(cap_s, max(0.0, float(raw_hdr)))
+            except (TypeError, ValueError):
+                pass
+    msg = str(exc)
+    for pat in (
+        r"retry in (\d+(?:\.\d+)?)s",
+        r"retryDelay['\"]:\s*['\"](\d+(?:\.\d+)?)s['\"]",
+    ):
+        m = re.search(pat, msg, flags=re.IGNORECASE)
+        if m:
+            return min(cap_s, max(0.0, float(m.group(1))))
+    return None
+
+
 async def call_with_retry[T](
     fn: Callable[[], Awaitable[T]],
     *,
     semaphore: asyncio.Semaphore,
-    max_retries: int = 3,
+    max_retries: int = 6,
     base_delay_s: float = 0.5,
 ) -> T:
     """Run an async provider call under a concurrency semaphore, releasing slot during backoff."""
@@ -70,5 +93,9 @@ async def call_with_retry[T](
         except Exception as exc:
             if attempt >= max_retries or not is_retryable_status(exc):
                 raise
-            await asyncio.sleep(base_delay_s * (2**attempt))
+            delay = base_delay_s * (2**attempt)
+            hint = parse_retry_after_s(exc)
+            if hint is not None:
+                delay = max(delay, hint + 1.5)
+            await asyncio.sleep(delay)
     raise RuntimeError("Unreachable retry state")

@@ -46,7 +46,7 @@ class OpenAIExecutor:
         client: Any | None = None,
         base_url: str | None = None,
         concurrency: int = 8,
-        max_retries: int = 3,
+        max_retries: int = 6,
     ) -> None:
         self._client = client
         self._base_url = base_url
@@ -99,13 +99,21 @@ class OpenAIExecutor:
             ]
 
         client = self._get_client()
-        t0 = time.monotonic()
+        call_latency_ms = 0
+
+        async def _invoke() -> Any:
+            nonlocal call_latency_ms
+            t0 = time.monotonic()
+            out = await client.chat.completions.create(**kwargs)
+            call_latency_ms = int((time.monotonic() - t0) * 1000)
+            return out
+
         resp = await call_with_retry(
-            lambda: client.chat.completions.create(**kwargs),
+            _invoke,
             semaphore=self._semaphore,
             max_retries=self._max_retries,
         )
-        latency_ms = int((time.monotonic() - t0) * 1000)
+        latency_ms = call_latency_ms
 
         choice = resp.choices[0]
         output = (getattr(choice.message, "content", None) or "").strip()

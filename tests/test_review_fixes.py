@@ -461,3 +461,37 @@ def test_retry_timeout_releases_semaphore() -> None:
 
     out = asyncio.run(call_with_retry(_flaky, semaphore=sem, max_retries=2, base_delay_s=0.01))
     assert out == "ok" and tries == 2
+
+
+def test_prepare_data_without_spider_or_bird(tmp_path: Path) -> None:
+    runner = CliRunner()
+    raw_dir = tmp_path / "raw"
+    out_dir = tmp_path / "processed"
+    db_dir = raw_dir / "spider" / "database"
+    res = runner.invoke(
+        app,
+        [
+            "prepare-data",
+            "--raw-dir",
+            str(raw_dir),
+            "--out-dir",
+            str(out_dir),
+            "--db-dir",
+            str(db_dir),
+        ],
+    )
+    assert res.exit_code == 0, res.output
+    assert "Prepared 108 custom held-out tasks" in res.output
+    assert "only custom held-out built" in res.output
+    assert (out_dir / "custom_heldout.jsonl").exists()
+
+
+def test_parse_retry_after_s() -> None:
+    from aec.executor.retry import parse_retry_after_s
+
+    err = Exception("429 RESOURCE_EXHAUSTED. Please retry in 32.65842614s.")
+    val1 = parse_retry_after_s(err)
+    assert val1 is not None and abs(val1 - 32.65842614) < 1e-6
+    err2 = Exception("{'retryDelay': '18s'}")
+    val2 = parse_retry_after_s(err2)
+    assert val2 is not None and abs(val2 - 18.0) < 1e-6

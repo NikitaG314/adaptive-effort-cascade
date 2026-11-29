@@ -5,11 +5,11 @@ experiment:
   splits_file: data/splits.json
   concurrency: 8
   budget:                       # ALL REQUIRED
-    max_total_usd: TODO_SET     # set after `aec estimate`
-    max_usd_per_task: TODO_SET
+    max_total_usd: 1     # set after `aec estimate`
+    max_usd_per_task: 0.2
     max_escalations: 3
     max_attempts_per_task: 20     # allows P4 (5 attempts/level * 4 levels)
-    max_wall_seconds_per_task: 120
+    max_wall_seconds_per_task: 300
   strategies:
     S1: { router: fixed, level: L0, policy: P0, verifier: none }
     S2: { router: fixed, level: L3, policy: P0, verifier: none }
