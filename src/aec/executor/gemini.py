@@ -54,6 +54,13 @@ class GeminiExecutor:
     def estimate(self, task: Task, level: LevelConfig, context: Context) -> PlannedCall:
         return estimate_planned_call(level, context, thinking_billed_separately=True)
 
+    async def aclose(self) -> None:
+        if self._client is not None:
+            aio = getattr(self._client, "aio", None)
+            if aio is not None and hasattr(aio, "aclose"):
+                await aio.aclose()
+            self._client = None
+
     async def run(
         self,
         task: Task,

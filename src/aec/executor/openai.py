@@ -38,29 +38,42 @@ def parse_openai_usage(raw_usage: Any) -> Usage:
 
 
 class OpenAIExecutor:
-    """Executor backed by AsyncOpenAI (supports OpenAI and OpenAI-compatible endpoints)."""
+    """Executor backed by AsyncOpenAI (supports OpenAI, OpenRouter, Groq, and compatible APIs)."""
 
     def __init__(
         self,
         *,
         client: Any | None = None,
         base_url: str | None = None,
+        api_key_env: str = "OPENAI_API_KEY",
         concurrency: int = 8,
-        max_retries: int = 6,
+        max_retries: int = 8,
     ) -> None:
         self._client = client
         self._base_url = base_url
+        self._api_key_env = api_key_env
         self._semaphore = asyncio.Semaphore(concurrency)
         self._max_retries = max_retries
 
     def _get_client(self) -> Any:
         if self._client is None:
             resolved_base = self._base_url or os.environ.get("OPENAI_BASE_URL")
-            self._client = AsyncOpenAI(base_url=resolved_base) if resolved_base else AsyncOpenAI()
+            api_key = os.environ.get(self._api_key_env)
+            kwargs: dict[str, Any] = {}
+            if resolved_base:
+                kwargs["base_url"] = resolved_base
+            if api_key:
+                kwargs["api_key"] = api_key
+            self._client = AsyncOpenAI(**kwargs)
         return self._client
 
     def estimate(self, task: Task, level: LevelConfig, context: Context) -> PlannedCall:
         return estimate_planned_call(level, context, thinking_billed_separately=False)
+
+    async def aclose(self) -> None:
+        if self._client is not None and hasattr(self._client, "close"):
+            await self._client.close()
+            self._client = None
 
     async def run(
         self,

@@ -56,7 +56,7 @@ def is_retryable_status(exc: Exception) -> bool:
     }
 
 
-def parse_retry_after_s(exc: Exception, *, cap_s: float = 65.0) -> float | None:
+def parse_retry_after_s(exc: Exception, *, cap_s: float = 620.0) -> float | None:
     """Extract server-requested Retry-After / retryDelay seconds from 429 errors."""
     resp = getattr(exc, "response", None)
     headers = getattr(resp, "headers", None)
@@ -68,8 +68,15 @@ def parse_retry_after_s(exc: Exception, *, cap_s: float = 65.0) -> float | None:
             except (TypeError, ValueError):
                 pass
     msg = str(exc)
+    m_ms = re.search(r"(?:retry|try again) in (\d+(?:\.\d+)?)ms", msg, flags=re.IGNORECASE)
+    if m_ms:
+        return min(cap_s, max(0.0, float(m_ms.group(1)) / 1000.0))
+    m_min = re.search(r"(?:retry|try again) in (\d+)m(\d+(?:\.\d+)?)s", msg, flags=re.IGNORECASE)
+    if m_min:
+        total_s = int(m_min.group(1)) * 60.0 + float(m_min.group(2))
+        return min(cap_s, max(0.0, total_s))
     for pat in (
-        r"retry in (\d+(?:\.\d+)?)s",
+        r"(?:retry|try again) in (\d+(?:\.\d+)?)s",
         r"retryDelay['\"]:\s*['\"](\d+(?:\.\d+)?)s['\"]",
     ):
         m = re.search(pat, msg, flags=re.IGNORECASE)
@@ -82,7 +89,7 @@ async def call_with_retry[T](
     fn: Callable[[], Awaitable[T]],
     *,
     semaphore: asyncio.Semaphore,
-    max_retries: int = 6,
+    max_retries: int = 8,
     base_delay_s: float = 0.5,
 ) -> T:
     """Run an async provider call under a concurrency semaphore, releasing slot during backoff."""

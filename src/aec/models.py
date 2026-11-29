@@ -10,6 +10,8 @@ class LevelConfig(BaseModel):
     id: str
     provider: str
     model: str
+    base_url: str | None = None
+    api_key_env: str | None = None
     request_params: dict[str, Any]
     max_output_tokens: int
     temperature: float | None = None

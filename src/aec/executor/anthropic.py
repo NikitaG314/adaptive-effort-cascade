@@ -50,6 +50,11 @@ class AnthropicExecutor:
     def estimate(self, task: Task, level: LevelConfig, context: Context) -> PlannedCall:
         return estimate_planned_call(level, context, thinking_billed_separately=False)
 
+    async def aclose(self) -> None:
+        if self._client is not None and hasattr(self._client, "close"):
+            await self._client.close()
+            self._client = None
+
     async def run(
         self,
         task: Task,
