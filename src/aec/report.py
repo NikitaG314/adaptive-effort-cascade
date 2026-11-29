@@ -1,6 +1,7 @@
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
+from typing import NamedTuple
 
 import matplotlib
 
@@ -83,7 +84,17 @@ def _fmt_ci(est: float, lo: float, hi: float, *, scale: float = 1.0, decimals: i
     return f"{est * scale:.{decimals}f} [{lo * scale:.{decimals}f}, {hi * scale:.{decimals}f}]"
 
 
-TaskRow = tuple[str, float, float, int, int, float, int, str, int, int]
+class TaskRow(NamedTuple):
+    task_id: str
+    cost: float
+    latency: float
+    n_attempts: int
+    n_escalations: int
+    wasted: float
+    correct: int
+    final_level: str
+    step0_passed: int
+    final_ver_passed: int
 
 
 def _build_hypotheses_section(
@@ -97,7 +108,7 @@ def _build_hypotheses_section(
     cost_target: float = 0.40,
 ) -> str | None:
     by_map: dict[str, dict[str, TaskRow]] = {
-        s: {r[0]: r for r in rows} for s, rows in by_strat.items()
+        s: {r.task_id: r for r in rows} for s, rows in by_strat.items()
     }
     verdict_rows: list[str] = []
 
@@ -105,10 +116,10 @@ def _build_hypotheses_section(
     if "S4" in by_map and "S2" in by_map:
         shared = sorted(set(by_map["S4"]) & set(by_map["S2"]))
         if shared:
-            s4_acc = [by_map["S4"][t][6] for t in shared]
-            s2_acc = [by_map["S2"][t][6] for t in shared]
-            s4_cost = [by_map["S4"][t][1] for t in shared]
-            s2_cost = [by_map["S2"][t][1] for t in shared]
+            s4_acc = [by_map["S4"][t].correct for t in shared]
+            s2_acc = [by_map["S2"][t].correct for t in shared]
+            s4_cost = [by_map["S4"][t].cost for t in shared]
+            s2_cost = [by_map["S2"][t].cost for t in shared]
             ni = non_inferiority_test(
                 s4_acc, s2_acc, margin=margin, n_resamples=n_resamples, seed=seed
             )
@@ -137,7 +148,7 @@ def _build_hypotheses_section(
             n_req = required_paired_sample_size(disc_rate, margin=margin)
             be_note = ""
             if "S1" in by_map:
-                s1_mean = sum(r[1] for r in by_map["S1"].values()) / max(1, len(by_map["S1"]))
+                s1_mean = sum(r.cost for r in by_map["S1"].values()) / max(1, len(by_map["S1"]))
                 s2_mean = sum(s2_cost) / max(1, len(s2_cost))
                 be_note = f", break_even_p0={break_even_l0_pass_rate(s1_mean, s2_mean) * 100:.1f}%"
             verdict_rows.append(
@@ -152,10 +163,10 @@ def _build_hypotheses_section(
     if "S4" in by_map and "S7" in by_map:
         sh2 = sorted(set(by_map["S4"]) & set(by_map["S7"]))
         if sh2:
-            s4_a = [by_map["S4"][t][6] for t in sh2]
-            s7_a = [by_map["S7"][t][6] for t in sh2]
-            s4_c = [by_map["S4"][t][1] for t in sh2]
-            s7_c = [by_map["S7"][t][1] for t in sh2]
+            s4_a = [by_map["S4"][t].correct for t in sh2]
+            s7_a = [by_map["S7"][t].correct for t in sh2]
+            s4_c = [by_map["S4"][t].cost for t in sh2]
+            s7_c = [by_map["S7"][t].cost for t in sh2]
             ni2 = non_inferiority_test(
                 s4_a, s7_a, margin=margin, n_resamples=n_resamples, seed=seed
             )
@@ -170,8 +181,8 @@ def _build_hypotheses_section(
     if "S5b" in by_map and "S3" in by_map:
         sh3 = sorted(set(by_map["S5b"]) & set(by_map["S3"]))
         if sh3:
-            s5b_a = [by_map["S5b"][t][6] for t in sh3]
-            s3_a = [by_map["S3"][t][6] for t in sh3]
+            s5b_a = [by_map["S5b"][t].correct for t in sh3]
+            s3_a = [by_map["S3"][t].correct for t in sh3]
             adiff = paired_bootstrap_diff(s5b_a, s3_a, n_resamples=n_resamples, seed=seed)
             mc3 = mcnemar_exact(s5b_a, s3_a)
             exp_raw_p.append(mc3.pvalue)
@@ -218,7 +229,7 @@ def _build_hypotheses_section(
             t = tasks_by_id.get(tid)
             if t is not None and t.difficulty.lower() in _DIFF_RANK:
                 ranks.append(_DIFF_RANK[t.difficulty.lower()])
-                passes.append(row[6])
+                passes.append(row.correct)
         if len(set(ranks)) >= 2 and len(set(passes)) >= 2:
             sp = spearman_correlation(ranks, passes)
             v5 = "Confirmed" if (sp.rho < 0.0 and sp.pvalue < 0.05) else "Refuted"
@@ -264,21 +275,21 @@ def generate_report(
     by_strat: dict[str, list[TaskRow]] = defaultdict(list)
     for strat, tid, cost, lat, n_att, n_esc, wasted, corr, flvl, s0_ok, f_vpass in rows:
         by_strat[str(strat)].append(
-            (
-                str(tid),
-                float(cost),
-                float(lat),
-                int(n_att),
-                int(n_esc),
-                float(wasted),
-                int(corr),
-                str(flvl),
-                int(s0_ok),
-                int(f_vpass),
+            TaskRow(
+                task_id=str(tid),
+                cost=float(cost),
+                latency=float(lat),
+                n_attempts=int(n_att),
+                n_escalations=int(n_esc),
+                wasted=float(wasted),
+                correct=int(corr),
+                final_level=str(flvl),
+                step0_passed=int(s0_ok),
+                final_ver_passed=int(f_vpass),
             )
         )
     conf_rows = [(float(r[0]), int(r[1])) for r in raw_conf]
-    s1_correct_by_tid = {r[0]: r[6] for r in by_strat["S1"]} if "S1" in by_strat else {}
+    s1_correct_by_tid = {r.task_id: r.correct for r in by_strat["S1"]} if "S1" in by_strat else {}
 
     sections: list[str] = []
 
@@ -298,11 +309,11 @@ def generate_report(
     pareto_pts: list[tuple[str, float, float]] = []
     for strat in sorted(by_strat):
         items = by_strat[strat]
-        accs = [it[6] for it in items]
-        costs = [it[1] for it in items]
-        wasted = [it[5] for it in items]
-        lats = [it[2] for it in items]
-        escs = [1 if it[4] > 0 else 0 for it in items]
+        accs = [it.correct for it in items]
+        costs = [it.cost for it in items]
+        wasted = [it.wasted for it in items]
+        lats = [it.latency for it in items]
+        escs = [1 if it.n_escalations > 0 else 0 for it in items]
 
         acc_ci = bootstrap_ci(accs, stat="mean", n_resamples=n_resamples, seed=seed)
         cost_ci = bootstrap_ci(costs, stat="mean", n_resamples=n_resamples, seed=seed)
@@ -316,9 +327,11 @@ def generate_report(
         # Escalation precision & recall vs L0 oracle correctness (S1 if present, else step0_passed)
         tp = fp = fn = 0
         for it in items:
-            escalated = it[4] > 0
+            escalated = it.n_escalations > 0
             l0_wrong = (
-                (s1_correct_by_tid[it[0]] == 0) if it[0] in s1_correct_by_tid else (it[8] == 0)
+                (s1_correct_by_tid[it.task_id] == 0)
+                if it.task_id in s1_correct_by_tid
+                else (it.step0_passed == 0)
             )
             if escalated and l0_wrong:
                 tp += 1
@@ -328,8 +341,8 @@ def generate_report(
                 fn += 1
         prec_str = f"{100.0 * tp / (tp + fp):.1f}%" if (tp + fp) > 0 else "N/A"
         rec_str = f"{100.0 * tp / (tp + fn):.1f}%" if (tp + fn) > 0 else "N/A"
-        v_passes = sum(1 for it in items if it[9] == 1)
-        v_false_passes = sum(1 for it in items if it[9] == 1 and it[6] == 0)
+        v_passes = sum(1 for it in items if it.final_ver_passed == 1)
+        v_false_passes = sum(1 for it in items if it.final_ver_passed == 1 and it.correct == 0)
         fp_rate_str = f"{100.0 * v_false_passes / v_passes:.1f}%" if v_passes > 0 else "N/A"
 
         pareto_pts.append((strat, cost_ci.estimate, acc_ci.estimate * 100.0))
@@ -349,7 +362,9 @@ def generate_report(
     sections.append("\n".join(ext_lines))
 
     # 2. Escalation funnel (final level distribution)
-    all_levels = sorted({it[7] for items in by_strat.values() for it in items if it[7]})
+    all_levels = sorted(
+        {it.final_level for items in by_strat.values() for it in items if it.final_level}
+    )
     if all_levels:
         f_lines = [
             "\n## Escalation Funnel (Final Level Share)\n",
@@ -359,7 +374,7 @@ def generate_report(
         for strat in sorted(by_strat):
             items = by_strat[strat]
             n = len(items)
-            counts = {lvl: sum(1 for it in items if it[7] == lvl) for lvl in all_levels}
+            counts = {lvl: sum(1 for it in items if it.final_level == lvl) for lvl in all_levels}
             cells = [f"{counts[lvl]} ({100.0 * counts[lvl] / n:.1f}%)" for lvl in all_levels]
             f_lines.append(f"| {strat} | " + " | ".join(cells) + " |")
         sections.append("\n".join(f_lines))
@@ -374,9 +389,9 @@ def generate_report(
         for strat in sorted(by_strat):
             by_diff: dict[str, list[tuple[int, float]]] = defaultdict(list)
             for it in by_strat[strat]:
-                task = tasks_by_id.get(it[0])
+                task = tasks_by_id.get(it.task_id)
                 diff = task.difficulty if task is not None else "unknown"
-                by_diff[diff].append((it[6], it[1]))
+                by_diff[diff].append((it.correct, it.cost))
             for diff in sorted(by_diff):
                 d_items = by_diff[diff]
                 d_acc = 100.0 * sum(x[0] for x in d_items) / len(d_items)
@@ -399,13 +414,13 @@ def generate_report(
             for strat in sorted(by_strat):
                 by_grp: dict[str, list[tuple[int, float]]] = defaultdict(list)
                 for it in by_strat[strat]:
-                    task = tasks_by_id.get(it[0])
+                    task = tasks_by_id.get(it.task_id)
                     grp = (
                         "custom_heldout"
                         if (task is not None and "custom" in task.dataset.lower())
                         else "public"
                     )
-                    by_grp[grp].append((it[6], it[1]))
+                    by_grp[grp].append((it.correct, it.cost))
                 for grp in sorted(by_grp):
                     g_items = by_grp[grp]
                     g_acc = 100.0 * sum(x[0] for x in g_items) / len(g_items)

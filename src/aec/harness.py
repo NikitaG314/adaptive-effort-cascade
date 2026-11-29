@@ -4,9 +4,10 @@ import re
 import subprocess
 import time
 from collections import Counter
+from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from aec.budget import BudgetController
 from aec.cache import ResponseCache, hash_json, make_cache_key
@@ -64,6 +65,66 @@ def _apply_sql_and_confidence(attempt: Attempt) -> Attempt:
     if parsed_conf is not None and attempt.verbalized_confidence is None:
         updates["verbalized_confidence"] = parsed_conf
     return attempt.model_copy(update=updates) if updates else attempt
+
+
+def _budget_hold(budget: BudgetController, amount_usd: float) -> AbstractContextManager[None]:
+    hold_fn = getattr(budget, "hold", None)
+    if callable(hold_fn):
+        return cast(AbstractContextManager[None], hold_fn(amount_usd))
+    return nullcontext()
+
+
+def _make_trace(
+    *,
+    run_id: str,
+    task_id: str,
+    strategy: str,
+    seed: int,
+    step: int,
+    level: LevelConfig,
+    attempt: Attempt | None,
+    verifier_latency_ms: int,
+    verifier_passed: bool,
+    verifier_signal: str,
+    verifier_detail: str,
+    action: str,
+    escalation_reason: str | None,
+    final_status: str | None,
+    oracle_correct: bool | None,
+    cache_hit: bool,
+    config_hash: str,
+    git_commit: str,
+) -> TraceRecord:
+    return TraceRecord(
+        run_id=run_id,
+        task_id=task_id,
+        strategy=strategy,
+        seed=seed,
+        step=step,
+        level_id=level.id,
+        model=level.model,
+        request_params_hash=hash_json(level.request_params),
+        tokens_in=attempt.usage.tokens_in if attempt else 0,
+        tokens_out=attempt.usage.tokens_out if attempt else 0,
+        tokens_thinking=attempt.usage.tokens_thinking if attempt else 0,
+        cache_read=attempt.usage.cache_read if attempt else 0,
+        cache_write=attempt.usage.cache_write if attempt else 0,
+        cost_usd=attempt.cost_usd if attempt else 0.0,
+        latency_ms=attempt.latency_ms if attempt else 0,
+        verifier_latency_ms=verifier_latency_ms,
+        verifier_passed=verifier_passed,
+        verifier_signal=verifier_signal,
+        verifier_detail=verifier_detail,
+        action=action,
+        escalation_reason=escalation_reason,
+        verbalized_confidence=attempt.verbalized_confidence if attempt else None,
+        final_status=final_status,
+        oracle_correct=oracle_correct,
+        cache_hit=cache_hit,
+        config_hash=config_hash,
+        git_commit=git_commit,
+        price_as_of=str(level.price_as_of),
+    )
 
 
 def build_task_prompt(task: Task) -> str:
@@ -218,22 +279,15 @@ async def solve_task(
                     )
                 else:
                     logger.log(
-                        TraceRecord(
+                        _make_trace(
                             run_id=run_id,
                             task_id=task.id,
                             strategy=strategy_name,
                             seed=seed,
                             step=0,
-                            level_id=level.id,
-                            model=level.model,
-                            request_params_hash=hash_json(level.request_params),
-                            tokens_in=0,
-                            tokens_out=0,
-                            tokens_thinking=0,
-                            cache_read=0,
-                            cache_write=0,
-                            cost_usd=0.0,
-                            latency_ms=0,
+                            level=level,
+                            attempt=None,
+                            verifier_latency_ms=0,
                             verifier_passed=False,
                             verifier_signal="exec_error",
                             verifier_detail="budget_exceeded_before_first_attempt",
@@ -244,7 +298,6 @@ async def solve_task(
                             cache_hit=False,
                             config_hash=config_hash,
                             git_commit=git_commit,
-                            price_as_of=str(level.price_as_of),
                         )
                     )
                 return TaskResult(
@@ -260,9 +313,10 @@ async def solve_task(
                     final_level_id=attempts[-1].level_id if attempts else level_id,
                 )
 
-            attempt = await executor.run(task, level, context, step=step)
+            with _budget_hold(budget, planned.max_cost_usd):
+                attempt = await executor.run(task, level, context, step=step)
+                budget.record(attempt.cost_usd)
             cache_hit = False
-            budget.record(attempt.cost_usd)
             if cache is not None:
                 cache.put(cache_key, attempt)
 
@@ -310,40 +364,29 @@ async def solve_task(
                     request_params=cache_params,
                 )
                 sc_cached = cache.get(sc_key) if cache is not None else None
-                if sc_cached is None and not budget.authorize(
-                    sc_state, executor.estimate(task, level, context)
-                ):
+                sc_planned = executor.estimate(task, level, context)
+                if sc_cached is None and not budget.authorize(sc_state, sc_planned):
                     break
                 logger.log(
-                    TraceRecord(
+                    _make_trace(
                         run_id=run_id,
                         task_id=task.id,
                         strategy=strategy_name,
                         seed=seed,
                         step=last_sc_att.step,
-                        level_id=level.id,
-                        model=level.model,
-                        request_params_hash=hash_json(level.request_params),
-                        tokens_in=last_sc_att.usage.tokens_in,
-                        tokens_out=last_sc_att.usage.tokens_out,
-                        tokens_thinking=last_sc_att.usage.tokens_thinking,
-                        cache_read=last_sc_att.usage.cache_read,
-                        cache_write=last_sc_att.usage.cache_write,
-                        cost_usd=last_sc_att.cost_usd,
-                        latency_ms=last_sc_att.latency_ms,
+                        level=level,
+                        attempt=last_sc_att,
                         verifier_latency_ms=ver_lat_ms,
                         verifier_passed=True,
                         verifier_signal="ok",
                         verifier_detail=last_sc_detail,
                         action="best_of_n",
                         escalation_reason="self_consistency",
-                        verbalized_confidence=last_sc_att.verbalized_confidence,
                         final_status=None,
                         oracle_correct=None,
                         cache_hit=last_sc_hit,
                         config_hash=config_hash,
                         git_commit=git_commit,
-                        price_as_of=str(level.price_as_of),
                     )
                 )
                 level_counts[level.id] += 1
@@ -352,9 +395,10 @@ async def solve_task(
                     sc_att = sc_cached.model_copy(update={"step": step})
                     sc_hit = True
                 else:
-                    sc_att = await executor.run(task, level, context, step=step)
+                    with _budget_hold(budget, sc_planned.max_cost_usd):
+                        sc_att = await executor.run(task, level, context, step=step)
+                        budget.record(sc_att.cost_usd)
                     sc_hit = False
-                    budget.record(sc_att.cost_usd)
                     if cache is not None:
                         cache.put(sc_key, sc_att)
                 sc_att = _apply_sql_and_confidence(sc_att)
@@ -416,35 +460,25 @@ async def solve_task(
                 oracle_ok_final = oracle_verifier.check(task, attempt.output).passed
 
         logger.log(
-            TraceRecord(
+            _make_trace(
                 run_id=run_id,
                 task_id=task.id,
                 strategy=strategy_name,
                 seed=seed,
                 step=step if not sc_ran else last_sc_att.step,
-                level_id=level.id,
-                model=level.model,
-                request_params_hash=hash_json(level.request_params),
-                tokens_in=attempt.usage.tokens_in,
-                tokens_out=attempt.usage.tokens_out,
-                tokens_thinking=attempt.usage.tokens_thinking,
-                cache_read=attempt.usage.cache_read,
-                cache_write=attempt.usage.cache_write,
-                cost_usd=attempt.cost_usd,
-                latency_ms=attempt.latency_ms,
+                level=level,
+                attempt=attempt,
                 verifier_latency_ms=ver_lat_ms,
                 verifier_passed=v_res.passed,
                 verifier_signal=v_res.signal,
                 verifier_detail=v_res.detail,
                 action=action_kind,
                 escalation_reason=action_reason if action_kind != "stop" else None,
-                verbalized_confidence=attempt.verbalized_confidence,
                 final_status=final_status,
                 oracle_correct=oracle_ok_final,
                 cache_hit=cache_hit,
                 config_hash=config_hash,
                 git_commit=git_commit,
-                price_as_of=str(level.price_as_of),
             )
         )
 

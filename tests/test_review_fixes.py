@@ -586,3 +586,38 @@ def test_critique_fixes_break_even_sample_size_and_sanitization() -> None:
     assert is_blocked_failure(t, vr_perm) is True
     fb = format_feedback("SELECT 1", vr_perm)
     assert "Permission denied on file" in fb
+
+
+def test_budget_inflight_hold_blocks_concurrent_overshoot() -> None:
+    from aec.config import BudgetConfig
+    from aec.models import PlannedCall, State, Task
+
+    ctrl = StrictBudgetController(
+        BudgetConfig(
+            max_total_usd=0.30,
+            max_usd_per_task=0.25,
+            max_escalations=3,
+            max_attempts_per_task=5,
+            max_wall_seconds_per_task=60,
+        )
+    )
+    task = Task(id="t1", dataset="d", difficulty="easy", question="q", db_id="db", schema_text="s")
+    state = State(
+        task=task,
+        level_id="L0",
+        attempts=[],
+        verifier_results=[],
+        spent_usd=0.0,
+        elapsed_s=0.0,
+        escalations=0,
+    )
+    plan = PlannedCall(
+        level_id="L0", estimated_input_tokens=10, max_output_tokens=10, max_cost_usd=0.20
+    )
+    assert ctrl.authorize(state, plan) is True
+    with ctrl.hold(plan.max_cost_usd):
+        # Second concurrent task sees $0.20 already held against $0.30 cap -> denied
+        assert ctrl.authorize(state, plan) is False
+    # After first task finishes and records $0.05 actual spend, hold is released -> allowed
+    ctrl.record(0.05)
+    assert ctrl.authorize(state, plan) is True

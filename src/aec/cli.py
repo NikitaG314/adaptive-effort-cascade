@@ -11,6 +11,9 @@ import typer
 from aec.budget import StrictBudgetController
 from aec.cache import ResponseCache, hash_json
 from aec.config import (
+    ExperimentConfig,
+    LevelsConfig,
+    PoliciesConfig,
     load_experiment_config,
     load_levels_config,
     load_policies_config,
@@ -45,6 +48,33 @@ app = typer.Typer(
     help="Adaptive Effort Cascade (aec) evaluation harness and CLI.",
     no_args_is_help=True,
 )
+
+
+def _load_bundle(
+    config: str, levels_path: Path, policies_path: Path
+) -> tuple[ExperimentConfig, LevelsConfig, PoliciesConfig, str]:
+    exp_cfg = load_experiment_config(Path(config))
+    lvl_cfg = load_levels_config(levels_path)
+    pol_cfg = load_policies_config(policies_path)
+    cfg_hash = hash_json(
+        {
+            "experiment": exp_cfg.model_dump(mode="json"),
+            "levels": lvl_cfg.model_dump(mode="json"),
+            "policies": pol_cfg.model_dump(mode="json"),
+        }
+    )
+    return exp_cfg, lvl_cfg, pol_cfg, cfg_hash
+
+
+def _load_dataset_tasks(data_dir: Path, datasets: list[str]) -> list[Task]:
+    tasks: list[Task] = []
+    for ds in datasets:
+        jsonl = data_dir / f"{ds}.jsonl"
+        if jsonl.exists():
+            tasks.extend(load_tasks_jsonl(jsonl))
+    if not tasks:
+        raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {datasets}.")
+    return tasks
 
 
 def _build_router(
@@ -128,9 +158,7 @@ def run(
     ),
 ) -> None:
     """Run a strategy over a dataset split."""
-    exp_cfg = load_experiment_config(Path(config))
-    lvl_cfg = load_levels_config(levels_path)
-    pol_cfg = load_policies_config(policies_path)
+    exp_cfg, lvl_cfg, pol_cfg, config_hash = _load_bundle(config, levels_path, policies_path)
 
     exp = exp_cfg.experiment
     target_strategies = (
@@ -147,13 +175,6 @@ def run(
         if lvl.provider.lower() != "mock":
             ensure_prices_verified(lvl)
 
-    config_hash = hash_json(
-        {
-            "experiment": exp_cfg.model_dump(mode="json"),
-            "levels": lvl_cfg.model_dump(mode="json"),
-            "policies": pol_cfg.model_dump(mode="json"),
-        }
-    )
     allowed_ids = check_frozen_test_guard(
         split=split,
         final=final,
@@ -161,16 +182,12 @@ def run(
         config_hash=config_hash,
     )
 
-    tasks: list[Task] = []
-    for ds in exp.datasets:
-        jsonl = data_dir / f"{ds}.jsonl"
-        if jsonl.exists():
-            tasks.extend(load_tasks_jsonl(jsonl))
+    tasks = _load_dataset_tasks(data_dir, exp.datasets)
     if allowed_ids is not None:
         allow_set = set(allowed_ids)
         tasks = [t for t in tasks if t.id in allow_set]
-    if not tasks:
-        raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
+        if not tasks:
+            raise FileNotFoundError(f"No split tasks found in {data_dir} for {exp.datasets}.")
 
     db_dirs_map = {"bird": bird_db_dir, "bird_dev": bird_db_dir}
     sandbox_cfg = pol_cfg.verifier.get("sandbox", {})
@@ -293,9 +310,7 @@ def estimate(
     ),
 ) -> None:
     """Estimate cost per strategy without making API calls."""
-    exp_cfg = load_experiment_config(Path(config))
-    lvl_cfg = load_levels_config(levels_path)
-    pol_cfg = load_policies_config(policies_path)
+    exp_cfg, lvl_cfg, pol_cfg, _ = _load_bundle(config, levels_path, policies_path)
     exp = exp_cfg.experiment
 
     levels_by_id = {lvl.id: lvl for lvl in lvl_cfg.levels}
@@ -303,13 +318,7 @@ def estimate(
         if lvl.provider.lower() != "mock":
             ensure_prices_verified(lvl)
 
-    tasks: list[Task] = []
-    for ds in exp.datasets:
-        jsonl = data_dir / f"{ds}.jsonl"
-        if jsonl.exists():
-            tasks.extend(load_tasks_jsonl(jsonl))
-    if not tasks:
-        raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
+    tasks = _load_dataset_tasks(data_dir, exp.datasets)
 
     # Use observed mean tokens from dev traces.db if available; otherwise prompt/max_output bound.
     obs_tokens: dict[str, tuple[float, float]] = {}
@@ -438,26 +447,9 @@ def freeze(
     dev_ratio: float = typer.Option(0.3, "--dev-ratio", help="Fraction of tasks in dev split"),
 ) -> None:
     """Freeze stratified dev/test splits and config hash into splits_file."""
-    exp_cfg = load_experiment_config(Path(config))
-    lvl_cfg = load_levels_config(levels_path)
-    pol_cfg = load_policies_config(policies_path)
+    exp_cfg, _lvl_cfg, _pol_cfg, config_hash = _load_bundle(config, levels_path, policies_path)
     exp = exp_cfg.experiment
-
-    config_hash = hash_json(
-        {
-            "experiment": exp_cfg.model_dump(mode="json"),
-            "levels": lvl_cfg.model_dump(mode="json"),
-            "policies": pol_cfg.model_dump(mode="json"),
-        }
-    )
-
-    tasks: list[Task] = []
-    for ds in exp.datasets:
-        jsonl = data_dir / f"{ds}.jsonl"
-        if jsonl.exists():
-            tasks.extend(load_tasks_jsonl(jsonl))
-    if not tasks:
-        raise FileNotFoundError(f"No tasks found in {data_dir} for datasets {exp.datasets}.")
+    tasks = _load_dataset_tasks(data_dir, exp.datasets)
 
     rng = random.Random(exp.seed)
     by_diff: dict[str, list[str]] = defaultdict(list)
