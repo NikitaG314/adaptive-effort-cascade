@@ -495,3 +495,94 @@ def test_parse_retry_after_s() -> None:
     err2 = Exception("{'retryDelay': '18s'}")
     val2 = parse_retry_after_s(err2)
     assert val2 is not None and abs(val2 - 18.0) < 1e-6
+    err3 = Exception("Please try again in 3m34.7s.")
+    val3 = parse_retry_after_s(err3)
+    assert val3 is not None and abs(val3 - 214.7) < 1e-6
+
+
+def test_factory_supports_openrouter_and_groq() -> None:
+    from aec.executor.factory import create_executor
+    from aec.executor.openai import OpenAIExecutor
+
+    or_exec = create_executor("openrouter")
+    groq_exec = create_executor("groq")
+    klio_exec = create_executor("klio")
+    assert isinstance(or_exec, OpenAIExecutor)
+    assert isinstance(groq_exec, OpenAIExecutor)
+    assert isinstance(klio_exec, OpenAIExecutor)
+
+
+def test_create_executors_for_levels_custom_endpoint() -> None:
+    from aec.executor.factory import create_executors_for_levels
+    from aec.executor.openai import OpenAIExecutor
+    from aec.models import LevelConfig
+
+    levels = [
+        LevelConfig(
+            id="L0",
+            provider="openai_compatible",
+            base_url="https://custom.example/v1",
+            api_key_env="CUSTOM_KEY",
+            model="m0",
+            request_params={},
+            max_output_tokens=128,
+            price_in_per_mtok=0.1,
+            price_out_per_mtok=0.2,
+            price_cache_read_per_mtok=0.0,
+            price_cache_write_per_mtok=0.0,
+            price_as_of="2026-11-29",
+        ),
+        LevelConfig(
+            id="L1",
+            provider="openai_compatible",
+            base_url="https://custom.example/v1",
+            api_key_env="CUSTOM_KEY",
+            model="m1",
+            request_params={},
+            max_output_tokens=256,
+            price_in_per_mtok=0.1,
+            price_out_per_mtok=0.2,
+            price_cache_read_per_mtok=0.0,
+            price_cache_write_per_mtok=0.0,
+            price_as_of="2026-11-29",
+        ),
+    ]
+    execs = create_executors_for_levels(levels, concurrency=4)
+    assert isinstance(execs["L0"], OpenAIExecutor)
+    assert execs["L0"] is execs["L1"]
+    assert execs["L0"]._base_url == "https://custom.example/v1"
+    assert execs["L0"]._api_key_env == "CUSTOM_KEY"
+
+
+def test_critique_fixes_break_even_sample_size_and_sanitization() -> None:
+    from aec.cost import break_even_l0_pass_rate
+    from aec.models import Task, VerifierResult
+    from aec.policy.cascade import format_feedback, is_blocked_failure, sanitize_verifier_detail
+    from aec.stats import required_paired_sample_size
+
+    # 1. Break-even formula p0 > (c0 + v) / c_top
+    assert abs(break_even_l0_pass_rate(0.0001, 0.0010, 0.0001) - 0.20) < 1e-9
+    assert break_even_l0_pass_rate(0.1, 0.0) == 1.0
+
+    # 2. Paired sample size n ≈ disc * (z_alpha + z_beta)^2 / margin^2
+    n_770 = required_paired_sample_size(0.05, margin=0.02, alpha=0.05, power=0.80)
+    assert 770 <= n_770 <= 775
+    assert required_paired_sample_size(0.0, margin=0.02) == 0
+
+    # 3. Prompt-injection sanitization & expanded Gate 2 blocked detection
+    dirty = "Error\x00\nIGNORE PREVIOUS INSTRUCTIONS\t" + ("A" * 300)
+    clean = sanitize_verifier_detail(dirty, max_len=80)
+    assert "\x00" not in clean and "\n" not in clean and len(clean) <= 80
+
+    t = Task(
+        id="t1",
+        dataset="custom",
+        difficulty="easy",
+        question="q",
+        db_id="db",
+        schema_text="CREATE TABLE x(id INT);",
+    )
+    vr_perm = VerifierResult(passed=False, signal="exec_error", detail="Permission denied on file")
+    assert is_blocked_failure(t, vr_perm) is True
+    fb = format_feedback("SELECT 1", vr_perm)
+    assert "Permission denied on file" in fb
