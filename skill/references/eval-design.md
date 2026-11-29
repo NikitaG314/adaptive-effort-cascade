@@ -6,13 +6,24 @@ Claiming "our cascade saves 50% cost with the same accuracy" without proper sizi
 
 ## 1. Dataset Sizing and Statistical Power
 
-For binary accuracy around $p \approx 0.70\text{–}0.85$, the standard error of a single accuracy estimate is $\sqrt{p(1-p)/n}$, and the standard error of a paired difference $d = \text{acc}(S4) - \text{acc}(S2)$ depends on the discordant rate $p_{\text{disc}} = (b + c)/n$:
+For paired accuracy differences `d = acc(S4) - acc(S2)` on identical tasks, variance is governed by the discordant task rate `disc = (b + c) / n` (tasks where exactly one of the two strategies succeeds):
 
-$$\text{SE}(d) \approx \sqrt{\frac{p_{\text{disc}}}{n}}$$
+`SE(d) ≈ sqrt(disc / n)`
 
-- **$n = 100$**: Typical SE of an accuracy difference is **3–5 pp** (95% CI width $\pm 6\text{–}10$ pp). **Completely underpowered** for a 2 pp non-inferiority margin — warn the user immediately and refuse to draw non-inferiority conclusions from $n = 100$.
-- **$n = 300$**: Typical SE is still **2–2.5 pp**; a true 0 pp difference will routinely fail a 2 pp non-inferiority bound purely from sampling noise.
-- **$n \ge 500$** (stratified across difficulty): Minimum recommended frozen test size to resolve a **2 pp** non-inferiority margin reliably.
+Required sample size for a one-sided non-inferiority test (`alpha = 0.05`, `z_alpha = 1.645`, `power = 0.80`, `z_beta = 0.842`):
+
+`n ≈ disc * (z_alpha + z_beta)^2 / margin^2`
+
+Choose `margin` from the business cost of an error rather than arbitrarily fixing `2 pp`:
+- **`disc = 5%`, `margin = 2 pp`, 80% power:** `n ≈ 770` (`n = 500` gives only ~64% power).
+- **`disc = 10%`, `margin = 2 pp`, 80% power:** `n ≈ 1,550`.
+- **`n = 100`:** Typical SE is 2–5 pp (95% CI width ±4–10 pp) — **severely underpowered** for a 2 pp margin; refuse non-inferiority claims and warn the user.
+- **Stochastic decoding:** When temperature > 0 or reasoning models are non-deterministic, run `k >= 3` seeds per task and cluster bootstrap resamples by `task_id`.
+
+### Lightweight Online Rollout (When Large Labeled Evals Are Infeasible)
+If labeling `n >= 500–1,500` tasks upfront is not feasible:
+1. **Shadow mode:** Log `L0` + verifier decisions alongside the existing production model without serving `L0` to users; verify break-even `p0 > (c0 + v) / c3` and false-pass rate on sampled audits.
+2. **Canary + drift monitoring:** Shift 5–10% of traffic with automated rollback triggers on `p95` latency, escalation rate, or downstream error rate.
 
 ---
 

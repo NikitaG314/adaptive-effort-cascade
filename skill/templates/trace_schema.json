@@ -44,6 +44,8 @@
     "cache_write": { "type": "integer", "minimum": 0 },
     "cost_usd": { "type": "number", "minimum": 0 },
     "latency_ms": { "type": "integer", "minimum": 0 },
+    "verifier_cost_usd": { "type": "number", "minimum": 0 },
+    "verifier_latency_ms": { "type": "integer", "minimum": 0 },
     "verifier_passed": { "type": "boolean" },
     "verifier_signal": {
       "type": "string",

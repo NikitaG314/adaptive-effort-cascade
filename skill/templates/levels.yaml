@@ -1,10 +1,14 @@
 # Reusable 4-level escalation ladder template.
+# Put custom OpenAI-compatible gateways directly via `base_url` + `api_key_env` with zero code edits.
 # Verify model IDs, request_params, and pricing against current official provider docs.
 # Real executors must refuse to run while any TODO_VERIFY remains.
 ladder: [L0, L1, L2, L3]
 levels:
   - id: L0
     provider: openai_compatible
+    # Optional custom gateway overrides (omit for standard OpenAI):
+    # base_url: https://api.provider.example/v1
+    # api_key_env: PROVIDER_API_KEY
     model: TODO_VERIFY
     request_params: { reasoning_effort: TODO_VERIFY }
     max_output_tokens: 1024
