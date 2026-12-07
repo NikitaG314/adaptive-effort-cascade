@@ -23,6 +23,7 @@ Enforce this boundary in code with a **sentinel test**: pass a `Task` whose grou
 
 ### SQL Pitfalls
 - **Writable connections**: Never execute untrusted model SQL on a writable DB handle.
+- **Silent logical false positives**: On `klio-heldout-test` (`n=76`), syntax + non-empty + `k=3` self-consistency reached `100%` precision but only `20.6%` recall — 31 queries repeated the same wrong `JOIN` or missing `HAVING` filter across all samples. Close this gap with domain invariants (expected column types/cardinality, entity grounding, or assertion queries).
 - **Empty-set false positives in oracle**: If `gold_sql` itself returns `[]`, any broken query returning `[]` falsely scores correct. Validate benchmark datasets so gold queries return non-empty rows (as enforced in `tests/test_m5_heldout.py`).
 - **Threshold rounding**: Setting `agreement_threshold: 0.67` with `K=3` rejects 2/3 agreement (`0.6667 < 0.67`); use `0.66` or `2/3` when 2-of-3 majority is intended.
 

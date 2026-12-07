@@ -24,16 +24,23 @@ class BudgetController(Protocol):
     def authorize(self, spent_usd: float, escalations: int, planned_max_usd: float) -> bool: ...
 
 
-class Verifier(Protocol):
-    def check(self, task_id: str, output: str) -> VerifierResult: ...
-
-
 class CascadePolicy:
-    def __init__(self, ladder: list[str], *, max_escalations: int) -> None:
+    def __init__(
+        self, ladder: list[str], budget: BudgetController, *, max_escalations: int
+    ) -> None:
         self._ladder = ladder
+        self._budget = budget
         self._max_escalations = max_escalations
 
-    def next(self, level_id: str, escalations: int, vr: VerifierResult, last_out: str) -> Action:
+    def next(
+        self,
+        level_id: str,
+        escalations: int,
+        spent_usd: float,
+        planned_next_max_usd: float,
+        vr: VerifierResult,
+        last_out: str,
+    ) -> Action:
         if vr.passed:
             return Action(kind="stop", reason="passed")
         if vr.blocked:
@@ -43,6 +50,9 @@ class CascadePolicy:
         idx = self._ladder.index(level_id)
         if idx + 1 >= len(self._ladder):
             return Action(kind="stop", reason="top_level_failed")
+        if not self._budget.authorize(spent_usd, escalations + 1, planned_next_max_usd):
+            return Action(kind="stop", reason="budget_exceeded")
+        # Pass sanitized error detail only; never embed raw untrusted rows/payloads.
         return Action(
             kind="escalate",
             level_id=self._ladder[idx + 1],

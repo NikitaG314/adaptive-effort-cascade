@@ -1,6 +1,9 @@
 # Reusable 4-level escalation ladder template.
 # Put custom OpenAI-compatible gateways directly via `base_url` + `api_key_env` with zero code edits.
-# Verify model IDs, request_params, and pricing against current official provider docs.
+# Verified 2026 provider effort/thinking request_params shapes (verify values & pricing against official docs):
+#   - OpenAI Responses API:   { reasoning: { effort: minimal|low|medium|high } }  (Chat Completions: reasoning_effort)
+#   - Anthropic Messages API: { thinking: { type: adaptive }, output_config: { effort: low|medium|high|xhigh|max } }
+#   - Google Gemini:          { thinking_config: { thinking_level: MINIMAL|LOW|MEDIUM|HIGH|XHIGH } }
 # Real executors must refuse to run while any TODO_VERIFY remains.
 ladder: [L0, L1, L2, L3]
 levels:
@@ -32,9 +35,10 @@ levels:
   - id: L2
     provider: anthropic
     model: TODO_VERIFY
-    request_params: { effort: TODO_VERIFY }
+    request_params:
+      thinking: { type: adaptive }
+      output_config: { effort: TODO_VERIFY }
     max_output_tokens: 4096
-    temperature: null
     price_in_per_mtok: TODO_VERIFY
     price_out_per_mtok: TODO_VERIFY
     price_cache_read_per_mtok: TODO_VERIFY
@@ -43,9 +47,10 @@ levels:
   - id: L3
     provider: anthropic
     model: TODO_VERIFY
-    request_params: { effort: TODO_VERIFY }
+    request_params:
+      thinking: { type: adaptive }
+      output_config: { effort: TODO_VERIFY }
     max_output_tokens: 8192
-    temperature: null
     price_in_per_mtok: TODO_VERIFY
     price_out_per_mtok: TODO_VERIFY
     price_cache_read_per_mtok: TODO_VERIFY

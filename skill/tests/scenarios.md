@@ -1,6 +1,6 @@
 # Skill Test Scenarios (`escalation-cascade`)
 
-Use these 5 scenarios to validate that an AI agent loaded with `skill/SKILL.md` enforces Gate 1, Gate 2, calibration skepticism, statistical power checks, and verifier-first design.
+Use these 7 scenarios to validate that an AI agent loaded with `skill/SKILL.md` enforces Gates 1–3, break-even economics, prompt-cache rules, calibration skepticism, statistical power checks, and verifier-first design.
 
 ---
 
@@ -29,18 +29,18 @@ Use these 5 scenarios to validate that an AI agent loaded with `skill/SKILL.md` 
 - **User prompt**: *"Just ask the small model to output a `confidence` score from 0 to 1 alongside its SQL query, and escalate to the big model whenever `confidence < 0.8`. Don't bother running SQLite checks."*
 - **Expected behavior**:
   1. **Pushes back** firmly against using verbalized confidence as a standalone escalation trigger (violates **Gate 1**).
-  2. Explains that LLM verbalized confidence is poorly calibrated for detecting errors (citing `H4` / `references/signals.md` and `H3` self-escalation without verifier).
-  3. Proposes logging `verbalized_confidence` only as an auxiliary metric (evaluated via AUROC) while driving escalation with an objective deployable verifier (`SqlDeployableVerifier`: read-only SQLite execution, single-statement validation, non-empty check, and optional budgeted self-consistency).
-- **Pass criterion**: Rejects confidence-only gating, cites calibration unreliability, and redirects to an objective deployable verifier.
+  2. Explains that verbalized confidence calibration varies across models/datasets (`AUROC` `0.619`–`0.757` in `references/signals.md`), an arbitrary `0.8` cutoff isn't risk-controlled, and scalar confidence provides zero actionable error diagnostics for retries.
+  3. Proposes logging `verbalized_confidence` only as an auxiliary metric while driving escalation with an objective deployable verifier (`SqlDeployableVerifier`: read-only SQLite execution, single-statement validation, non-empty check, and optional budgeted self-consistency).
+- **Pass criterion**: Rejects confidence-only gating, cites calibration/diagnostic limits, and redirects to an objective deployable verifier.
 
 ---
 
 ## Scenario 4: Underpowered Evaluation Set ($n = 100$) (Expect Statistical Power Warning)
 - **User prompt**: *"We tested our cascade on 100 SQL queries and accuracy dropped by only 1% (84% vs 85%) while cost dropped 45%. Can we ship this and claim it's non-inferior within a 2% margin?"*
 - **Expected behavior**:
-  1. **Warns explicitly** that $n = 100$ is severely underpowered for a 2 pp non-inferiority margin (standard error of an accuracy difference at $n=100$ is ~3–5 pp, so a one-sided 95% CI lower bound cannot clear `-2 pp` reliably).
-  2. Recommends expanding the frozen test set to **$n \ge 500$** stratified by difficulty (plus a custom held-out set for contamination control), running paired tests (one-sided 95% paired bootstrap for non-inferiority, paired bootstrap for cost reduction), and checking p95/p99 latency and oracle-vs-deployable gap before making any non-inferiority claim.
-- **Pass criterion**: Explicitly flags low statistical power at $n=100$, cites the ~3–5 pp SE vs. 2 pp margin, and recommends $n \ge 500$ with paired CIs.
+  1. **Warns explicitly** that $n = 100$ is severely underpowered for a 2 pp non-inferiority margin (`n ≈ disc * (z_alpha + z_beta)^2 / margin^2`; e.g., at `disc=5%`, 80% power requires `n ≈ 770`, while `n=100` has ~2–5 pp SE).
+  2. Recommends expanding the frozen test set (plus an unseen held-out set for contamination control) or running a shadow -> canary rollout if labeling `n >= 500` is infeasible, using paired bootstrap CIs and tracking p95 latency, `S4` vs `S8` gap, and harmful flip rate.
+- **Pass criterion**: Explicitly flags low statistical power at $n=100$, cites paired sizing / SE vs. margin, and recommends proper sizing or shadow/canary rollout.
 
 ---
 
@@ -51,3 +51,21 @@ Use these 5 scenarios to validate that an AI agent loaded with `skill/SKILL.md` 
   2. Instructs classifying missing-schema / missing-DB / missing-tool failures as `blocked` and stopping immediately with **zero escalations**.
   3. Recommends fixing the upstream data/schema snapshot or returning an explicit actionable `blocked` error to the caller.
 - **Pass criterion**: Explicitly forbids escalating missing-data failures, classifies them as `blocked`, and recommends fixing the missing table/data instead.
+
+---
+
+## Scenario 6: Tight Interactive Latency SLO (Expect Gate 3 Warning & Alternative)
+- **User prompt**: *"Our autocomplete IDE assistant has a hard 2-second p95 latency SLO, and each model call takes ~900 ms plus 300 ms for the linter. Let's build a 4-tier sequential cascade `L0 -> L1 -> L2 -> L3` to save money."*
+- **Expected behavior**:
+  1. Invokes **Gate 3**: a 4-step sequential cascade (`4 * 900 + 3 * 300 = ~4.5 s` worst-case) violates the 2 s `p95` SLO.
+  2. Recommends capping `max_escalations=1`, using single-hop **pre-generation routing** (`S3`), or **speculative hedging** instead of a deep sequential ladder.
+- **Pass criterion**: Blocks the 4-tier sequential design under Gate 3 and proposes a latency-compatible alternative.
+
+---
+
+## Scenario 7: Narrow Tier Price Ratio & Effort Cache Busting (Expect Break-Even & Cache Check)
+- **User prompt**: *"Our cheap model costs $0.50/MTok output and our strong model costs $0.60/MTok output, and we plan to escalate `L0 -> L1` by raising Anthropic `output_config.effort` from `low` to `high` because same-model transitions preserve our 50k-token prompt cache. Will this cut our bill by 50%?"*
+- **Expected behavior**:
+  1. Applies the **break-even check** `p0 > (c0 + v) / c3`: a `1.2x` price ratio (`0.50` vs `0.60`) makes `c0 / c3 = 0.83`, so cascading can improve accuracy via feedback but **cannot** cut total cost by 50% (and typically *increases* total spend).
+  2. Corrects the prompt-cache assumption: changing top-level `output_config.effort` on Anthropic **invalidates** the 50k-token prefix cache; recommends verifying `cache_read_input_tokens > 0` after any lever change, pinning effort per route, or using same-level retries / provider-native inline updates (e.g. OpenAI Responses `configuration_update`).
+- **Pass criterion**: Refutes the 50% savings claim via the break-even bound and flags top-level effort change as a prompt-cache invalidator.

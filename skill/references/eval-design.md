@@ -22,8 +22,8 @@ Choose `margin` from the business cost of an error rather than arbitrarily fixin
 
 ### Lightweight Online Rollout (When Large Labeled Evals Are Infeasible)
 If labeling `n >= 500–1,500` tasks upfront is not feasible:
-1. **Shadow mode:** Log `L0` + verifier decisions alongside the existing production model without serving `L0` to users; verify break-even `p0 > (c0 + v) / c3` and false-pass rate on sampled audits.
-2. **Canary + drift monitoring:** Shift 5–10% of traffic with automated rollback triggers on `p95` latency, escalation rate, or downstream error rate.
+1. **Shadow mode:** Log `L0` + verifier decisions alongside the existing production model without serving `L0` to users; verify break-even `p0 > (c0 + v) / c3`, false-pass rate, harmful flip rate, and `cache_read` hit rate on sampled audits.
+2. **Canary + drift monitoring:** Shift 5–10% of traffic with automated rollback triggers on `p95` latency, downstream error rate, and **escalation/fallback rate** (a leading drift indicator that spikes before user complaints when `L0` or the verifier degrades).
 
 ---
 
@@ -33,12 +33,15 @@ Always evaluate all strategies (`S1`–`S8`) on the **exact same task set** and 
 
 1. **Primary Hypothesis (`H1`) — Pre-Registered (No Multiple-Comparison Penalty)**:
    - **Accuracy non-inferiority (`SC1`)**: Paired bootstrap (`n_resamples = 10,000`, fixed seed) of $d = \text{acc}(S4) - \text{acc}(S2)$. Non-inferior iff the **one-sided 95% lower bound** (5th percentile of bootstrap replicates) is strictly greater than $-\text{margin}$ (e.g. $> -0.02$).
-   - **Cost reduction (`SC2`)**: Paired bootstrap of $R = 1 - \overline{\text{cost}}(S4) / \overline{\text{cost}}(S2)$. Claim "at least 40% reduction" only when the **lower bound of the two-sided 95% CI** is $\ge 0.40$; otherwise report the point estimate and CI without making the threshold claim.
+   - **Cost reduction (`SC2`)**: Paired bootstrap of $R = 1 - \overline{\text{cost}}(S4) / \overline{\text{cost}}(S2)$ (including `verifier_cost_usd`). Claim "at least 40% reduction" only when the **lower bound of the two-sided 95% CI** is $\ge 0.40$; otherwise report the point estimate and CI without making the threshold claim.
 2. **Exploratory Pairwise Comparisons (`H2`, `H3`, ablations)**:
    - **Accuracy**: Exact two-sided **McNemar test** (`binomtest(min(b, c), b + c, 0.5)`) on discordant task pairs.
-   - **Cost & Latency**: Paired percentile bootstrap (`paired_bootstrap_diff`) for mean cost and p95/p99 latency differences.
+   - **Cost & Latency**: Paired percentile bootstrap (`paired_bootstrap_diff`) for mean cost and p95/p99 latency differences (including `verifier_latency_ms`).
    - **Multiplicity control**: Adjust all exploratory pairwise p-values with **Holm-Bonferroni** (`holm_correction`) and label them exploratory.
-3. **Auxiliary Diagnostics**:
+3. **Auxiliary Diagnostics & Risk Controls**:
+   - **Harmful flip rate**: Fraction of tasks where `L0` was `oracle_correct=True` but a noisy verifier escalated and the final output became `oracle_correct=False`. Score final accuracy on the **final** attempt, never `any(attempt.oracle_correct)`.
+   - **Cache health**: Verify `cache_read > 0` on repeated-prefix tiers after every model/effort change.
+   - **Decision thresholds**: Calibrate continuous router/verifier cutoffs on `dev` with **conformal risk control** (bounding false-pass risk at a target alpha) rather than fixed ad-hoc thresholds.
    - **Confidence calibration (`H4`)**: Exact Mann-Whitney U AUROC (`compute_auroc`) with average-rank tie handling.
    - **Difficulty monotonicity (`H5`)**: Spearman rank correlation (`spearman_correlation`) between difficulty rank and `L0` pass rate.
 

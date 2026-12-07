@@ -18,7 +18,13 @@ def plot_pareto(jsonl_path: Path, out_path: Path) -> None:
     fig, ax = plt.subplots(figsize=(7, 4.5))
     xs = [float(r["mean_cost_usd"]) for r in rows]
     ys = [float(r["accuracy"]) * 100.0 for r in rows]
-    ax.scatter(xs, ys)
+    ax.scatter(xs, ys, zorder=3)
+    frontier: list[tuple[float, float]] = []
+    for x, y in sorted(zip(xs, ys, strict=True), key=lambda p: (p[0], -p[1])):
+        if not frontier or y > frontier[-1][1]:
+            frontier.append((x, y))
+    if len(frontier) > 1:
+        ax.plot([p[0] for p in frontier], [p[1] for p in frontier], "--", alpha=0.6, zorder=2)
     for r, x, y in zip(rows, xs, ys, strict=True):
         ax.annotate(
             str(r["strategy"]), (x, y), textcoords="offset points", xytext=(5, 4), fontsize=9

@@ -49,7 +49,7 @@
     "verifier_passed": { "type": "boolean" },
     "verifier_signal": {
       "type": "string",
-      "enum": ["ok", "exec_error", "parse_error", "mismatch", "empty", "inconsistent", "timeout"]
+      "enum": ["ok", "exec_error", "parse_error", "mismatch", "empty", "inconsistent", "timeout", "blocked"]
     },
     "verifier_detail": { "type": "string" },
     "action": { "type": "string", "enum": ["escalate", "retry", "best_of_n", "stop"] },
