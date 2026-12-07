@@ -10,3 +10,4 @@ build/
 .env
 results/
 data/raw/
+.internal/
