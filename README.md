@@ -147,6 +147,6 @@ src/aec/
   stats.py report.py Paired bootstrap, McNemar, Holm, AUROC, Spearman & Pareto plots
   data/             Built-in 108-task custom_heldout generator & Spider/BIRD loaders
 skill/              Standalone escalation-cascade skill, references, templates, scripts
-docs/               DESIGN.md, RESULTS.md, PROGRESS.md
+docs/               DESIGN.md, RESULTS.md, klio-heldout-test-pareto.png
 tests/              39 offline unit & integration tests
 ```

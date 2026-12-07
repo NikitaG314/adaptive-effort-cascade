@@ -49,13 +49,15 @@
 
 ### Pareto Plot (Cost vs. Accuracy)
 
-Generated at [klio-heldout-test-pareto.png](klio-heldout-test-pareto.png) by `uv run aec report --run-id klio-heldout-test`.
+![Pareto Plot](klio-heldout-test-pareto.png)
+
+Generated from `traces.db` by `uv run aec report --run-id klio-heldout-test`.
 
 ---
 
 ## 3. Non-Inferiority & Hypothesis Verdicts (`H1`–`H5`)
 
-All criteria follow the pre-registered rules in [EVAL_PLAN.md](../EVAL_PLAN.md):
+All criteria follow the pre-registered statistical rules (`SC1` non-inferiority within 2 pp, `SC2` ≥40% cost reduction, Holm-Bonferroni for exploratory comparisons):
 
 | ID | Hypothesis | Measured Result | Verdict |
 |---|---|---|---|

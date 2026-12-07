@@ -4,7 +4,7 @@
 
 LLM agents typically run every request at a fixed model and reasoning effort. Easy requests waste budget on strong models; hard requests fail or produce undetected wrong SQL on weak settings. **Adaptive Effort Cascade (`aec`)** is a Python library and reproducible evaluation harness that tests whether an objective-verifier-controlled escalation ladder achieves quality statistically non-inferior to an always-strongest baseline (`S2`) at materially lower mean cost on text-to-SQL.
 
-- **Baseline Specs**: [PRD.md](../PRD.md) (`SC1`–`SC3`, `H1`–`H5`), [ARCHITECTURE.md](../ARCHITECTURE.md) (`L0`–`L3`, `P0`–`P4`/`P2b`/`P3b`, `S1`–`S8`), [EVAL_PLAN.md](../EVAL_PLAN.md) (statistical protocol), and [RESULTS.md](RESULTS.md) (run status and outcomes).
+- **Project Docs**: [README.md](../README.md) (quickstart & summary) and [RESULTS.md](RESULTS.md) (frozen test metrics & failure analysis).
 - **Quick Legend**: `L0`–`L3` = 4-tier model/effort ladder; `S1`/`S2` = fixed `L0`/`L3`; `S3` = rule-based static router (`P1`); `S4`–`S7` = oracle-driven cascades (`P2`, `P3`, `P4`, `P2b`); `S5b` = tool-only self-escalation with no verifier (`P3b`); `S8` = deployable-verifier cascade (`P2`).
 
 Three architectural gates govern the system:
@@ -14,7 +14,7 @@ Three architectural gates govern the system:
 3. **Gate 3 — Latency & Economic Break-Even Pre-Check**: Sequential escalation multiplies tail latency (`p95`/`p99`) and only saves money when the `L0` solve rate satisfies `p0 > (c0 + v) / c_top` (`break_even_l0_pass_rate` in `cost.py`, reported by `aec estimate` and `aec report`).
 
 ### 1.1 Non-Goals
-Per [PRD.md](../PRD.md) §5, `aec` intentionally excludes: learned or fine-tuned routing classifiers, model fine-tuning, multi-agent orchestration, domains outside text-to-SQL, and an interactive web UI beyond static Markdown reports and plots.
+`aec` intentionally excludes: learned or fine-tuned routing classifiers, model fine-tuning, multi-agent orchestration, domains outside text-to-SQL, and an interactive web UI beyond static Markdown reports and plots.
 
 ---
 
@@ -82,7 +82,7 @@ Model-generated SQL is untrusted input. Every execution passes through `execute_
 - `SqlOracleVerifier` computes final `oracle_correct` across all strategies `S1`–`S8` (including `S5b`) and drives `S4`–`S7` (excluding `S5b`, which uses no verifier) as an upper-bound ceiling.
 - `SqlDeployableVerifier` drives `S8` without ever reading `task.gold_sql`, validating syntax, read-only execution, `require_non_empty`, and optional `k`-sample self-consistency (`check_consistency`) orchestrated by the harness.
 
-### 4.3 Frozen Test Split Guard ([AGENTS.md](../AGENTS.md) Rule 8)
+### 4.3 Frozen Test Split Guard
 `aec freeze` stratifies tasks by difficulty using `experiment.seed` and writes `dev`, `test`, and `config_hash = sha256(experiment, levels, policies)` to `data/splits.json`. `check_frozen_test_guard` refuses `--split test` unless both `--final` is passed and `config_hash` matches the frozen hash byte-for-byte.
 
 ### 4.4 Operational Risks & Mitigations

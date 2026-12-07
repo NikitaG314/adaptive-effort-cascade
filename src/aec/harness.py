@@ -150,7 +150,7 @@ def check_frozen_test_guard(
     splits_path: Path,
     config_hash: str,
 ) -> list[str] | None:
-    """Enforce AGENTS.md rule 8: test split requires --final and matching config_hash."""
+    """Enforce frozen test split guard: test split requires --final and matching config_hash."""
     if split != "test":
         if splits_path.exists():
             data = json.loads(splits_path.read_text(encoding="utf-8"))
@@ -159,7 +159,7 @@ def check_frozen_test_guard(
         return None
 
     if not final:
-        raise PermissionError("Refusing --split test without --final flag (AGENTS.md rule 8).")
+        raise PermissionError("Refusing --split test without --final flag.")
     if not splits_path.exists():
         raise FileNotFoundError(
             f"Frozen splits file {splits_path} not found. Run `aec freeze` before `--split test`."

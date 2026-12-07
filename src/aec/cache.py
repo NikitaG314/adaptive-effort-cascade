@@ -22,7 +22,7 @@ def make_cache_key(
     seed: int,
     request_params: dict[str, Any],
 ) -> str:
-    """Deterministic cache key per ARCHITECTURE.md section 10."""
+    """Return deterministic SHA-256 cache key for an attempt."""
     params_hash = hash_json(request_params)
     payload = f"{task_id}|{level_id}|{prompt_hash}|{attempt_index}|{seed}|{params_hash}"
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
