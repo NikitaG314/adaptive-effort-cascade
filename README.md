@@ -3,7 +3,7 @@
 > **TL;DR — Frozen Test Results (`klio-heldout-test`, `n=76` unseen SQL tasks, `2026-11-29`):**
 > - **Accuracy (`SC1` non-inferiority passed):** Verifier-guided cascade `S4` reached **81.6%** (+18.4 percentage points over always-strongest `S2` at 63.2%; one-sided 95% CI lower bound: `+11.8 pp`), and scaffolding cascade `S6` reached **93.4%**.
 > - **Cost (`SC2` ≥40% reduction refuted):** `S4` cost `+406.5%` more than `S2` because `L0` (`GLM-5.3-Flash`, $0.50 per million output tokens) and `L3` (`DeepSeek V4.1 Flash`, $0.60 per million output tokens) differ by only `1.2×`.
-> - **Deployable Gap & Offline Suite:** Ground-truth-free `S8` (59.2%, 20.6% escalation recall) missed 31 silent logical bugs caught by oracle `S4`. Offline suite: **37/37 tests green**, `mypy --strict` & `ruff` clean. See [docs/RESULTS.md](docs/RESULTS.md).
+> - **Deployable Gap & Offline Suite:** Ground-truth-free `S8` (59.2%, 20.6% escalation recall) missed 31 silent logical bugs caught by oracle `S4`. Offline suite: **39/39 tests green**, `mypy --strict` & `ruff` clean. See [docs/RESULTS.md](docs/RESULTS.md).
 
 **`aec`** is a Python 3.12 library, evaluation harness, and standalone agent skill ([skill/SKILL.md](skill/SKILL.md)) for measuring the cost, latency, and accuracy tradeoffs of **LLM escalation cascades** on verifiable tasks (v1 domain: **text-to-SQL**).
 
@@ -63,7 +63,7 @@ Evaluated once on the frozen held-out test split (76 unseen logistics SQL tasks,
 - **Cost savings require a steep price gap:** Achieving `SC2` (`≥40%` cost reduction) requires a large tier price ratio (e.g., `10×–30×` between `L0` and `L3`), not the `1.2×` ratio in this Klio configuration.
 - **Oracle vs. Deployable gap (`S4` vs. `S8`):** Syntax + non-empty + `self_consistency(k=3)` catches execution errors (`100%` precision) but misses silent semantic bugs (`20.6%` escalation recall, 31 false positives).
 
-Full hypothesis verdicts (`H1`–`H5`), per-difficulty tables, and the Pareto plot ([pareto.png](results/klio-heldout-test/pareto.png)) are in [docs/RESULTS.md](docs/RESULTS.md).
+Full hypothesis verdicts (`H1`–`H5`), per-difficulty tables, and the Pareto plot ([pareto.png](docs/klio-heldout-test-pareto.png)) are in [docs/RESULTS.md](docs/RESULTS.md).
 
 ---
 
@@ -75,7 +75,7 @@ Requires Python 3.12+ and [`uv`](https://docs.astral.sh/uv/).
 uv sync
 uv run ruff check . && uv run ruff format --check src tests skill
 uv run mypy src
-uv run pytest -q                 # 37/37 offline tests using MockExecutor
+uv run pytest -q                 # 39/39 offline tests using MockExecutor
 ```
 
 ---
@@ -148,5 +148,5 @@ src/aec/
   data/             Built-in 108-task custom_heldout generator & Spider/BIRD loaders
 skill/              Standalone escalation-cascade skill, references, templates, scripts
 docs/               DESIGN.md, RESULTS.md, PROGRESS.md
-tests/              37 offline unit & integration tests
+tests/              39 offline unit & integration tests
 ```

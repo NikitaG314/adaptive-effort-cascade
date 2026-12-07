@@ -49,7 +49,7 @@
 
 ### Pareto Plot (Cost vs. Accuracy)
 
-Generated at [pareto.png](../results/klio-heldout-test/pareto.png) by `uv run aec report --run-id klio-heldout-test`.
+Generated at [klio-heldout-test-pareto.png](klio-heldout-test-pareto.png) by `uv run aec report --run-id klio-heldout-test`.
 
 ---
 
